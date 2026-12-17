@@ -1,4 +1,4 @@
 pytest==9.2.0
 ruff==0.17.7
-boto3==1.45.2
+boto3[crt]==1.45.2
 cfn-lint==1.63.0

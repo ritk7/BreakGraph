@@ -47,6 +47,7 @@ In the AWS design, Amplify Hosting serves the React build. API Gateway routes re
 - Each publication or subsequent itinerary change creates a notice plan for the active policy and itinerary versions. The current inbox reads that version only. An old stream event can finish writing historical receipts without resurfacing old messages. A student whose gap resolves drops out of the current plan.
 - The stream consumer conditionally writes each student’s receipt once per policy and itinerary revision. The inbox reports pending, partial, or delivered using stored receipt counts and polls while delivery is in progress. Publication acknowledgement is separate from delivery.
 - Hosted GET `/api/simulation` is read-only and allows cross-origin access to the fictional scenario. Updates and every review or mutation route require IAM authorization in API Gateway. The hosted frontend is read-only. The [AWS operator runbook](AWS-OPERATOR.md) describes the IAM-signed workflow, route-scoped permissions, and post-deployment verification.
+- Each Lambda has its own execution role and log group. The API role reads and writes the demo table. The notification role reads its specific stream and writes notification receipts to the same table. DynamoDB requires wildcard resource syntax for `ListStreams` metadata discovery, which is restricted to the stack Region. [DynamoDB service authorization](https://docs.aws.amazon.com/service-authorization/latest/reference/list_dynamodb.html)
 
 ## Verify
 
@@ -71,7 +72,23 @@ BREAKGRAPH_PYTHON=.venv/bin/python \
 node --test frontend/tests/simulator.browser.mjs
 ```
 
-The SAM and Amplify configuration are checked in. Cloud deployment and SAM Local invocation are pending. SAM Local requires a SAM CLI installation, a running container runtime, and a DynamoDB environment for stateful requests. The loopback API supports the complete demo independently. Cloud deployment requires explicit approval after checking Free plan eligibility, the `breakgraph` profile’s IAM permissions, and estimated costs in `ap-southeast-2`. The Amplify build expects `VITE_API_BASE` from the SAM output.
+## Prepare the AWS build locally
+
+Use an isolated SAM environment alongside the application environment. CRT lets both environments use a profile created with `aws login`. [AWS SAM installation](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html) · [AWS login credentials provider](https://docs.aws.amazon.com/sdkref/latest/guide/feature-login-credentials.html)
+
+```sh
+python3.12 -m venv .venv/sam-cli
+.venv/sam-cli/bin/python -m pip install 'aws-sam-cli==1.175.0' 'botocore[crt]'
+export PATH="$PWD/.venv/sam-cli/bin:$PATH"
+export SAM_CLI_TELEMETRY=0
+sam build --profile breakgraph --region ap-southeast-2
+sam validate --lint --template-file .aws-sam/build/template.yaml \
+  --profile breakgraph --region ap-southeast-2
+```
+
+The build writes only local artifacts. SAM Local invocation also requires a running container runtime and a local DynamoDB environment for stateful requests. The loopback API supports the complete demo independently.
+
+Cloud staging and change-set creation require explicit approval. Keep the stack in `ap-southeast-2`, review the processed change set and its IAM roles before execution, and use `VITE_API_BASE` from the stack output for the Amplify build. The deployment and live authorization checks are pending.
 
 ## Attribution
 

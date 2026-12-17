@@ -46,11 +46,9 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Handler: breakgraph.cloud.api_handler
-      Policies:
-        - Statement:
-            - Effect: Allow
-              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem]
-              Resource: !GetAtt DemoTable.Arn
+      Role: !GetAtt ApiExecutionRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref ApiLogs
       Events:
         Simulation:
           Type: Api
@@ -89,11 +87,9 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Handler: breakgraph.cloud.stream_handler
-      Policies:
-        - Statement:
-            - Effect: Allow
-              Action: [dynamodb:PutItem]
-              Resource: !GetAtt DemoTable.Arn
+      Role: !GetAtt NotificationExecutionRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref NotificationLogs
       Events:
         Publications:
           Type: DynamoDB
@@ -106,16 +102,70 @@ Resources:
               Filters:
                 - Pattern: '{"dynamodb":{"NewImage":{"kind":{"S":["policy_published","notice_plan_updated"]}}}}'
 
+  ApiExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: BreakGraphApiAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:PutItem]
+                Resource: !GetAtt DemoTable.Arn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt ApiLogs.Arn
+
+  NotificationExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: BreakGraphNotificationAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:PutItem
+                Resource: !GetAtt DemoTable.Arn
+              - Effect: Allow
+                Action: [dynamodb:DescribeStream, dynamodb:GetRecords, dynamodb:GetShardIterator]
+                Resource: !GetAtt DemoTable.StreamArn
+              # DynamoDB does not support a resource ARN for ListStreams.
+              - Effect: Allow
+                Action: dynamodb:ListStreams
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt NotificationLogs.Arn
+
   ApiLogs:
     Type: AWS::Logs::LogGroup
     Properties:
-      LogGroupName: !Sub /aws/lambda/${ApiFunction}
+      LogGroupName: !Sub /breakgraph/${AWS::StackName}/api
       RetentionInDays: 7
 
   NotificationLogs:
     Type: AWS::Logs::LogGroup
     Properties:
-      LogGroupName: !Sub /aws/lambda/${NotificationFunction}
+      LogGroupName: !Sub /breakgraph/${AWS::StackName}/notifications
       RetentionInDays: 7
 
 Outputs:
