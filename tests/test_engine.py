@@ -1,7 +1,6 @@
 from datetime import date
 
 import pytest
-
 from breakgraph.engine import Stay, Student, impact, simulate, subtract
 from breakgraph.fixture import dec, students
 
@@ -14,7 +13,7 @@ def test_closure_and_departure(departure, closure, nights):
     assert result["nights"] == nights
 
 
-def test_partial_alternative_and_unapproved_stays():
+def test_partial_alternative_leaves_gaps_on_both_sides():
     student = Student("C", "North Hall", Stay(dec(18), dec(24)), (Stay(dec(22), dec(23)),))
     assert impact(student, dec(20))["gaps"] == [
         Stay(dec(20), dec(22)).json(),

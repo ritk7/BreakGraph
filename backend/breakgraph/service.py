@@ -1,7 +1,7 @@
+import json
 from dataclasses import dataclass, replace
 from datetime import date
 from hashlib import sha256
-import json
 from threading import RLock
 from typing import Protocol
 
@@ -88,7 +88,7 @@ def versions(state: State) -> dict:
     return {"policy_version": state.policy_version, "itinerary_version": state.itinerary_version}
 
 
-def dashboard(store: Store, query: dict) -> dict:
+def dashboard(store: Store, query: dict, *, include_notices: bool = True) -> dict:
     state = store.read()
     roster = students(state.alternative_confirmed)
     proposed = closure_date(query.get("proposed", PROPOSED_CLOSURE.isoformat()))
@@ -102,8 +102,8 @@ def dashboard(store: Store, query: dict) -> dict:
         "alternative": dict(
             DEMO_ALTERNATIVE.json(), student_id="C", confirmed=state.alternative_confirmed
         ),
-        "notices": store.notices(state.policy_version),
-        "expected_notices": state.expected_notices,
+        "notices": store.notices(state.policy_version) if include_notices else [],
+        "expected_notices": state.expected_notices if include_notices else 0,
     }
 
 
@@ -155,15 +155,33 @@ def review(state: State, request: dict) -> dict:
     return {"token": sha256(reviewed.encode()).hexdigest(), "notices": event["notices"]}
 
 
-def dispatch(store: Store, method: str, path: str, query: dict, request: dict) -> tuple[int, dict]:
+def dispatch(
+    store: Store, method: str, path: str, query: dict, request: dict, *, public: bool = False
+) -> tuple[int, dict]:
     try:
         if method == "GET" and path == "/api/simulation":
-            return 200, dashboard(store, query)
-        if method != "POST" or path not in {
-            "/api/review",
-            "/api/publish",
-            "/api/confirm-alternative",
-        }:
+            return 200, dashboard(store, query, include_notices=not public)
+        if method == "GET" and path == "/api/updates" and not public:
+            state = store.read()
+            student_id = query.get("student_id")
+            return 200, {
+                **versions(state),
+                "notices": [
+                    notice
+                    for notice in store.notices(state.policy_version)
+                    if student_id is None or notice["student_id"] == student_id
+                ],
+            }
+        if (
+            public
+            or method != "POST"
+            or path
+            not in {
+                "/api/review",
+                "/api/publish",
+                "/api/confirm-alternative",
+            }
+        ):
             return 404, {"error": "Route not found."}
         state = store.read()
         check_versions(state, request)

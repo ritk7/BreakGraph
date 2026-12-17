@@ -1,7 +1,7 @@
 """Loopback-only server for the fictional demo."""
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from .service import MemoryStore, dispatch
@@ -10,7 +10,7 @@ from .service import MemoryStore, dispatch
 def request_json(body):
     payload = json.loads(body)
     if not isinstance(payload, dict):
-        raise ValueError("Expected a JSON object.")
+        raise TypeError("Expected a JSON object.")
     return payload
 
 
@@ -40,7 +40,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 < length <= 8192:
                     raise ValueError("Invalid body length.")
                 request = request_json(self.rfile.read(length))
-            except ValueError:
+            except (TypeError, ValueError):
                 self.respond(400, {"error": "Invalid JSON request."})
                 return
         parsed = urlsplit(self.path)

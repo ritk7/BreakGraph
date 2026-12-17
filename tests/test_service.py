@@ -1,11 +1,9 @@
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from threading import Barrier
-from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-
 from breakgraph.service import MemoryStore, StaleVersion, deliver, dispatch
-
 
 DRAFT = {"closure": "2026-12-22", "policy_version": 1, "itinerary_version": 1}
 

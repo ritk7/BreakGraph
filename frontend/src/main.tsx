@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { api, readOnly } from './api'
 import type { Dashboard, DateRange, Review, StudentImpact } from './api'
+import '@fontsource-variable/inter'
 import './style.css'
 
 const formatDate = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -55,7 +56,7 @@ function Timeline({ rows, closure }: { rows: StudentImpact[]; closure: string })
           return <td className={night === closure ? 'closure' : ''} key={night}>
             <span className={`night ${style}`} title={label}>
               <span className="sr-only">{label}</span>
-              <span aria-hidden="true">{gap ? '!' : !row.required ? '?' : label === 'Outside required stay' ? '·' : '✓'}</span>
+              <span aria-hidden="true">{gap ? '!' : !row.required ? '?' : label === 'Outside required stay' ? '·' : label[0]}</span>
             </span>
           </td>
         })}
@@ -129,7 +130,7 @@ function App() {
         <a className="brand" href="./"><span className="brand-mark"><Activity size={21} /></span>BreakGraph</a>
         <div className="nav-right">
           <span className="demo-label">Fictional demo data</span>
-          {data && <button className="nav-button" onClick={() => setNoticeView(true)} aria-label="Open targeted updates">
+          {data && !readOnly && <button className="nav-button" onClick={() => setNoticeView(true)} aria-label="Open targeted updates">
             <Bell size={17} /> <span>Updates</span> <span className="count">{data.notices.length}</span>
           </button>}
         </div>
@@ -168,7 +169,7 @@ function App() {
               <button className="secondary compact" aria-pressed={allRows} onClick={() => setAllRows(!allRows)}>{allRows ? 'Focus on impact' : 'Show all students'}</button>
             </div>
             <Timeline rows={visibleRows} closure={data.proposed.closure} />
-            <div className="legend" aria-label="Timeline key"><span className="hostel">✓ Hostel</span><span className="alternative">✓ Alternative</span><span className="exception">✓ Exception</span><span className="gap">! Uncovered</span><span className="uncertain">? Unknown</span><span className="none">· Outside stay</span></div>
+            <div className="legend" aria-label="Timeline key"><span className="hostel">H Hostel</span><span className="alternative">A Alternative</span><span className="exception">E Exception</span><span className="gap">! Uncovered</span><span className="uncertain">? Unknown</span><span className="none">· Outside stay</span></div>
           </section>
           <div className="side-stack">
             <section className="card panel">
