@@ -18,6 +18,10 @@ export type Scenario = {
 }
 export type Versions = { policy_version: number; itinerary_version: number }
 export type Notice = { id: string; student_id: string; message: string }
+export type Updates = Versions & {
+  notices: Notice[]
+  delivery: { status: 'none' | 'pending' | 'partial' | 'delivered'; delivered: number; expected: number }
+}
 export type Dashboard = Versions & {
   baseline: Scenario
   proposed: Scenario
@@ -25,7 +29,6 @@ export type Dashboard = Versions & {
   limits: { earliest: string; latest: string }
   alternative: DateRange & { student_id: string; confirmed: boolean }
   notices: Notice[]
-  expected_notices: number
 }
 export type Review = { token: string; notices: Notice[] }
 
@@ -39,8 +42,8 @@ export async function api<T>(path: string, data?: object): Promise<T> {
     body: JSON.stringify(data),
   })
   if (!response.ok) {
-    const body = await response.json().catch(() => ({}))
-    throw new Error(body.error || `The API returned HTTP ${response.status}.`)
+    const body = await response.json().catch(() => null)
+    throw new Error(typeof body?.error === 'string' ? body.error : `The API returned HTTP ${response.status}.`)
   }
   return response.json()
 }

@@ -43,9 +43,10 @@ In the AWS design, Amplify Hosting serves the React build. API Gateway routes re
 - All dates refer to campus-local calendar nights. A stay includes its start date and excludes its departure date. The closure date is the first unavailable hostel night.
 - The engine subtracts the union of hostel availability, confirmed alternatives and approved exceptions from the required stay. Missing dates remain unknown and are counted separately.
 - The fixture’s confirmed operating window is Dec 20–24, 2026, inclusive. Both proposed and comparison dates must fall within it.
-- The review is tied to the chosen date, planned messages, policy version, and itinerary version. Publication requires human confirmation. The DynamoDB transaction checks both versions and records the policy and event together. Drafts and reviews leave the inbox empty.
-- The stream consumer uses one conditional insert per policy version and student. If a batch is retried after a partial failure, already-written messages retain their original keys.
-- Hosted GET `/api/simulation` is read-only and allows cross-origin access to the fictional scenario. Updates and every review or mutation route require IAM authorization in API Gateway. The hosted frontend is read-only because it has no browser identity or signing flow. An authorized operator can filter the current policy’s updates by fictional `student_id` through GET `/api/updates`.
+- The review is tied to the chosen date, planned messages, policy version, and itinerary version. Publication requires human confirmation. The DynamoDB transaction checks both versions and records the policy and event together. Drafts and reviews create no updates.
+- Each publication or subsequent itinerary change creates a notice plan for the active policy and itinerary versions. The current inbox reads that version only. An old stream event can finish writing historical receipts without resurfacing old messages. A student whose gap resolves drops out of the current plan.
+- The stream consumer conditionally writes each student’s receipt once per policy and itinerary revision. The inbox reports pending, partial, or delivered using stored receipt counts and polls while delivery is in progress. Publication acknowledgement is separate from delivery.
+- Hosted GET `/api/simulation` is read-only and allows cross-origin access to the fictional scenario. Updates and every review or mutation route require IAM authorization in API Gateway. The hosted frontend is read-only. The [AWS operator runbook](AWS-OPERATOR.md) describes the IAM-signed workflow, route-scoped permissions, and post-deployment verification.
 
 ## Verify
 
@@ -61,7 +62,14 @@ npm --prefix frontend run typecheck
 npm --prefix frontend run build
 ```
 
-The tests cover night boundaries, overlaps, missing plans, the comparison, stale and concurrent writes, review confirmation, and notification retries. AWS adapter tests use stubbed DynamoDB requests and synthetic stream events. A headless Chrome smoke test exercised the local flow at desktop and mobile widths.
+The tests cover night boundaries, overlaps, missing plans, the comparison, stale and concurrent writes, review confirmation, and notification retries. AWS adapter tests use stubbed DynamoDB requests and synthetic stream events. Browser regressions cover failed date changes, mutation refresh failures, and asynchronous delivery. Run them against the Vite server using an external Playwright Core install and a compatible Chrome or Chromium binary. The tests intercept API traffic and use the Python fixture for the initial simulation.
+
+```sh
+BREAKGRAPH_PLAYWRIGHT=/absolute/path/to/playwright-core/index.mjs \
+BREAKGRAPH_CHROME=/absolute/path/to/chrome \
+BREAKGRAPH_PYTHON=.venv/bin/python \
+node --test frontend/tests/simulator.browser.mjs
+```
 
 The SAM and Amplify configuration are checked in. Cloud deployment and SAM Local invocation are pending. SAM Local requires a SAM CLI installation, a running container runtime, and a DynamoDB environment for stateful requests. The loopback API supports the complete demo independently. Cloud deployment requires explicit approval after checking Free plan eligibility, the `breakgraph` profile’s IAM permissions, and estimated costs in `ap-southeast-2`. The Amplify build expects `VITE_API_BASE` from the SAM output.
 

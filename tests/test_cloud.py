@@ -6,7 +6,7 @@ import pytest
 from botocore.stub import Stubber
 from breakgraph import cloud
 from breakgraph.fixture import dec
-from breakgraph.service import MemoryStore, StaleVersion, State, publication_event
+from breakgraph.service import MemoryStore, StaleVersion, State, notice_event, publication_event
 
 
 @pytest.fixture
@@ -21,7 +21,13 @@ def dynamo_client():
 
 def test_transaction_conditions_both_versions_and_writes_publication_atomically(dynamo_client):
     before = State()
-    after = replace(before, policy_version=2, closure="2026-12-22", expected_notices=2)
+    after = replace(
+        before,
+        policy_version=2,
+        closure="2026-12-22",
+        expected_notices=2,
+        notice_itinerary_version=1,
+    )
     published = publication_event(before, dec(22))
     state_item = {
         "pk": {"S": "DEMO"},
@@ -36,6 +42,7 @@ def test_transaction_conditions_both_versions_and_writes_publication_atomically(
                     "itinerary_version": 1,
                     "alternative_confirmed": False,
                     "expected_notices": 2,
+                    "notice_itinerary_version": 1,
                 }
             ),
         },
@@ -65,7 +72,7 @@ def test_transaction_conditions_both_versions_and_writes_publication_atomically(
                             "TableName": "fictional-demo",
                             "Item": {
                                 "pk": {"S": "PUBLICATION"},
-                                "sk": {"S": "2"},
+                                "sk": {"S": "2#1"},
                                 "payload": {"S": json.dumps(published)},
                                 "kind": {"S": "policy_published"},
                             },
@@ -98,7 +105,11 @@ def test_public_simulation_does_not_show_published_notices(monkeypatch):
     store = MemoryStore()
     before = store.read()
     event = publication_event(before, dec(22))
-    store.write(before, replace(before, policy_version=2, expected_notices=2), event)
+    store.write(
+        before,
+        replace(before, policy_version=2, expected_notices=2, notice_itinerary_version=1),
+        event,
+    )
     monkeypatch.setattr(cloud, "database", lambda: store)
     public = cloud.api_handler({"httpMethod": "GET", "path": "/api/simulation"}, None)
     assert public["headers"]["Access-Control-Allow-Origin"] == "*"
@@ -149,4 +160,64 @@ def test_stream_retries_do_not_repeat_already_inserted_notifications(monkeypatch
         "batchItemFailures": [{"itemIdentifier": "11"}],
     }
     assert cloud.stream_handler(stream_event, None) == {"batchItemFailures": []}
-    assert store.notices(2) == notification_event["notices"]
+    assert store.notices(2, 1) == notification_event["notices"]
+
+
+def test_revised_stream_delivers_only_to_its_own_receipt_partition(dynamo_client, monkeypatch):
+    store = cloud.DynamoStore(dynamo_client, "fictional-demo")
+    monkeypatch.setattr(cloud, "database", lambda: store)
+    current = State(
+        closure="2026-12-22",
+        policy_version=2,
+        itinerary_version=2,
+        alternative_confirmed=True,
+        expected_notices=1,
+        notice_itinerary_version=2,
+    )
+    event = notice_event(current, "notice_plan_updated")
+    notice = event["notices"][0]
+    receipt = {
+        "pk": {"S": "NOTICES#2#2"},
+        "sk": {"S": "policy-2-itinerary-2-student-F"},
+        "payload": {"S": json.dumps(notice)},
+    }
+    message = {
+        "Records": [
+            {
+                "eventName": "INSERT",
+                "dynamodb": {
+                    "SequenceNumber": "20",
+                    "NewImage": {
+                        "kind": {"S": "notice_plan_updated"},
+                        "payload": {"S": json.dumps(event)},
+                    },
+                },
+            }
+        ]
+    }
+    with Stubber(dynamo_client) as stub:
+        put = {
+            "TableName": "fictional-demo",
+            "Item": receipt,
+            "ConditionExpression": "attribute_not_exists(pk)",
+        }
+        stub.add_response("put_item", {}, put)
+        stub.add_client_error(
+            "put_item",
+            service_error_code="ConditionalCheckFailedException",
+            expected_params=put,
+        )
+        stub.add_response(
+            "query",
+            {"Items": [receipt]},
+            {
+                "TableName": "fictional-demo",
+                "ConsistentRead": True,
+                "KeyConditionExpression": "pk = :partition",
+                "ExpressionAttributeValues": {":partition": {"S": "NOTICES#2#2"}},
+            },
+        )
+        assert cloud.stream_handler(message, None) == {"batchItemFailures": []}
+        assert cloud.stream_handler(message, None) == {"batchItemFailures": []}
+        assert store.notices(2, 2) == [notice]
+        stub.assert_no_pending_responses()

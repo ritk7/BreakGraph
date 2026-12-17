@@ -5,7 +5,7 @@ import {
   CircleHelp, GitCompareArrows, Moon, ShieldCheck, Users,
 } from 'lucide-react'
 import { api, readOnly } from './api'
-import type { Dashboard, DateRange, Review, StudentImpact } from './api'
+import type { Dashboard, DateRange, Review, StudentImpact, Updates } from './api'
 import '@fontsource-variable/inter'
 import './style.css'
 
@@ -13,6 +13,7 @@ const formatDate = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric
 const day = (iso: string) => formatDate.format(new Date(iso))
 const dateRange = (range: DateRange) => `${day(range.start)}–${day(range.end)}`
 const nightText = (count: number) => `${count} ${count === 1 ? 'night' : 'nights'}`
+const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : 'The request failed.'
 const optionsBetween = (start: string, end: string) => {
   const cursor = new Date(start)
   const days: string[] = []
@@ -68,53 +69,94 @@ function Timeline({ rows, closure }: { rows: StudentImpact[]; closure: string })
 
 function App() {
   const [data, setData] = useState<Dashboard>()
-  const [dates, setDates] = useState({ proposed: '', comparison: '' })
   const [selected, setSelected] = useState('C')
   const [allRows, setAllRows] = useState(false)
   const [error, setError] = useState('')
   const [feedback, setFeedback] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(true)
+  const [simulationStale, setSimulationStale] = useState(false)
   const [review, setReview] = useState<Review>()
   const [noticeView, setNoticeView] = useState(false)
+  const [updates, setUpdates] = useState<Updates>()
+  const [updatesError, setUpdatesError] = useState('')
+  const [updatesRefresh, setUpdatesRefresh] = useState(0)
   const [approved, setApproved] = useState(false)
 
-  const load = useCallback(async (current: typeof dates) => {
-    const query = new URLSearchParams()
-    if (current.proposed) query.set('proposed', current.proposed)
-    if (current.comparison) query.set('comparison', current.comparison)
-    return api<Dashboard>(`/simulation?${query}`)
+  const refresh = useCallback(async (dates?: { proposed: string; comparison: string }) => {
+    const query = dates ? `?${new URLSearchParams(dates)}` : ''
+    try {
+      setData(await api<Dashboard>(`/simulation${query}`))
+      setSimulationStale(false)
+    } catch (cause) {
+      setSimulationStale(true)
+      throw cause
+    }
   }, [])
 
   useEffect(() => {
-    let active = true
-    setBusy(true)
-    setError('')
-    load(dates).then(result => { if (active) setData(result) })
-      .catch((cause: Error) => { if (active) setError(cause.message) })
-      .finally(() => { if (active) setBusy(false) })
-    return () => { active = false }
-  }, [dates, load])
+    void refresh().catch(cause => setError(errorMessage(cause))).finally(() => setBusy(false))
+  }, [refresh])
 
-  async function act(work: () => Promise<void>) {
+  useEffect(() => {
+    if (!noticeView) return
+    let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    async function fetchUpdates() {
+      try {
+        const next = await api<Updates>('/updates')
+        if (!active) return
+        setUpdates(next)
+        setUpdatesError('')
+        if (next.delivery.status === 'pending' || next.delivery.status === 'partial') {
+          timer = setTimeout(fetchUpdates, 1500)
+        }
+      } catch (cause) {
+        if (active) {
+          setUpdates(undefined)
+          setUpdatesError(errorMessage(cause))
+        }
+      }
+    }
+    void fetchUpdates()
+    return () => { active = false; clearTimeout(timer) }
+  }, [noticeView, updatesRefresh])
+
+  async function act(work: () => Promise<void>, checkLatestOnFailure = false) {
     setBusy(true)
     setError('')
     setFeedback('')
     try {
       await work()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The request failed.')
-      try {
-        setData(await load(dates))
-        setReview(undefined)
-        setApproved(false)
-      } catch {
-        // Keep the last successful simulation visible.
+      setError(errorMessage(cause))
+      if (checkLatestOnFailure) {
+        try {
+          await refresh(dates)
+        } catch (refreshError) {
+          setError(`${errorMessage(cause)} Refresh failed: ${errorMessage(refreshError)}`)
+        }
       }
     } finally {
       setBusy(false)
     }
   }
 
+  async function change(path: string, payload: object, success: string) {
+    await act(async () => {
+      await api(path, payload)
+      setFeedback(success)
+      try {
+        await refresh(dates)
+      } catch (cause) {
+        setError(`Could not refresh the simulation. ${errorMessage(cause)}`)
+      }
+    }, true)
+  }
+
+  const dates = data && { proposed: data.proposed.closure, comparison: data.comparison.closure }
+  const canWrite = !readOnly && !busy && !simulationStale
+  const noticeCount = updates && updates.policy_version === data?.policy_version
+    && updates.itinerary_version === data.itinerary_version ? updates.notices.length : data?.notices.length
   const request = data && {
     policy_version: data.policy_version,
     itinerary_version: data.itinerary_version,
@@ -130,8 +172,12 @@ function App() {
         <a className="brand" href="./"><span className="brand-mark"><Activity size={21} /></span>BreakGraph</a>
         <div className="nav-right">
           <span className="demo-label">Fictional demo data</span>
-          {data && !readOnly && <button className="nav-button" onClick={() => setNoticeView(true)} aria-label="Open targeted updates">
-            <Bell size={17} /> <span>Updates</span> <span className="count">{data.notices.length}</span>
+          {data && !readOnly && <button className="nav-button" onClick={() => {
+            setUpdates(undefined)
+            setUpdatesError('')
+            setNoticeView(true)
+          }} aria-label="Open targeted updates">
+            <Bell size={17} /> <span>Updates</span> {!simulationStale && <span className="count" title="Delivered updates">{noticeCount}</span>}
           </button>}
         </div>
       </div>
@@ -139,20 +185,27 @@ function App() {
     <main className="shell main">
       <div className="page-heading">
         <div><h1>Winter Housing Simulator</h1><p>See who needs a place to stay before changing hostel closure dates.</p></div>
-        {data && request && !readOnly && <button className="primary" disabled={busy || data.proposed.closure === data.baseline.closure}
-          onClick={() => act(async () => { setApproved(false); setReview(await api('/review', request)) })}>
+        {data && request && !readOnly && <button className="primary" disabled={!canWrite || data.proposed.closure === data.baseline.closure}
+          onClick={() => act(async () => { setApproved(false); setReview(await api('/review', request)) }, true)}>
           Review policy <ArrowRight size={17} />
         </button>}
       </div>
       {error && <p className="message bad" role="alert">{error}</p>}
       {feedback && <p className="message good" role="status">{feedback}</p>}
-      {!data && <p role="status">{error ? 'Reload to try the simulation again.' : 'Calculating housing coverage…'}</p>}
-      {data && request && <>
+      {simulationStale && <div className="message bad">
+        {data ? 'Showing the last successful simulation. Refresh before changing a plan or policy.' : 'The simulation is unavailable.'}
+        {' '}<button className="secondary compact" disabled={busy} onClick={() => act(() => refresh(dates))}>Refresh simulation</button>
+      </div>}
+      {!data && busy && <p role="status">Calculating housing coverage…</p>}
+      {data && request && dates && <>
         <section className="card dates" aria-label="Closure dates">
           <div className="date-field"><CalendarDays size={19} /><div><span>Existing closure</span><strong>{day(data.baseline.closure)}, 2026</strong></div></div>
           <div className="date-field"><CalendarDays size={19} /><label>Proposed closure
-            <select disabled={busy} value={dates.proposed || data.proposed.closure}
-              onChange={event => setDates({ ...dates, proposed: event.target.value })}>
+            <select disabled={busy} value={dates.proposed}
+              onChange={event => {
+                const proposed = event.target.value
+                void act(() => refresh({ ...dates, proposed }))
+              }}>
               {optionsBetween(data.limits.earliest, data.limits.latest).map(value => <option value={value} key={value}>{day(value)}, 2026</option>)}
             </select></label></div>
           <div className="date-field date-window"><ShieldCheck size={20} /><div><span>Confirmed operating window</span><strong>{day(data.limits.earliest)}–{day(data.limits.latest)}</strong></div></div>
@@ -175,15 +228,18 @@ function App() {
             <section className="card panel">
               <div className="section-title"><GitCompareArrows size={18} /><h2>Compare a closure</h2></div>
               <label className="comparison-label">Comparison date
-                <select disabled={busy} value={dates.comparison || data.comparison.closure}
-                  onChange={event => setDates({ ...dates, comparison: event.target.value })}>
+                <select disabled={busy} value={dates.comparison}
+                  onChange={event => {
+                    const comparison = event.target.value
+                    void act(() => refresh({ ...dates, comparison }))
+                  }}>
                   {optionsBetween(data.limits.earliest, data.limits.latest).map(value => <option value={value} key={value}>{day(value)}</option>)}
                 </select>
               </label>
               <p className="comparison-result" aria-live="polite"><strong>{data.comparison.affected} affected</strong> <span>·</span> <strong>{nightText(data.comparison.nights)} uncovered</strong></p>
               <p className="muted">{data.comparison.unknown} incomplete {data.comparison.unknown === 1 ? 'plan' : 'plans'}</p>
               <button className="secondary full" disabled={busy || data.proposed.closure === data.comparison.closure}
-                onClick={() => setDates({ ...dates, proposed: data.comparison.closure })}>Use comparison date <ArrowRight size={16} /></button>
+                onClick={() => act(() => refresh({ ...dates, proposed: dates.comparison }))}>Use comparison date <ArrowRight size={16} /></button>
             </section>
             {row && <section className="card panel">
               <div className="section-title"><Users size={18} /><h2>Student detail</h2></div>
@@ -198,12 +254,9 @@ function App() {
               {row.gaps.length > 0 && <p className="reason">Uncovered ranges (end date excluded) {row.gaps.map(dateRange).join(', ')}.</p>}
               {row.id === data.alternative.student_id && <div className="alternative-box">
                 <p><strong>{data.alternative.confirmed ? 'Alternative confirmed' : 'Pending alternative'}</strong><br />{dateRange(data.alternative)} at Cedar Guesthouse</p>
-                {!data.alternative.confirmed && !readOnly && <button className="secondary full" disabled={busy}
-                  onClick={() => act(async () => {
-                    await api('/confirm-alternative', request)
-                    setData(await load(dates))
-                    setFeedback('Confirmed Student C’s alternative stay. All scenarios have been recalculated.')
-                  })}>Confirm alternative <Check size={15} /></button>}
+                {!data.alternative.confirmed && !readOnly && <button className="secondary full" disabled={!canWrite}
+                  onClick={() => change('/confirm-alternative', request, 'Student C’s alternative stay was confirmed.')}>
+                  Confirm alternative <Check size={15} /></button>}
               </div>}
             </section>}
           </div>
@@ -215,16 +268,26 @@ function App() {
         <p>Publish the {day(request.closure)} closure and create {review.notices.length} targeted in-app {review.notices.length === 1 ? 'update' : 'updates'}.</p>
         <ul className="notice-list">{review.notices.map(notice => <li key={notice.id}><strong>Student {notice.student_id}</strong><p>{notice.message}</p></li>)}</ul>
         <label className="approval"><input type="checkbox" checked={approved} onChange={event => setApproved(event.target.checked)} /> I reviewed the housing impacts and targeted updates.</label>
-        <button className="primary full" disabled={busy || !approved} onClick={() => act(async () => {
-          await api('/publish', { ...request, token: review.token, approved })
+        <button className="primary full" disabled={!canWrite || !approved} onClick={() => {
           setReview(undefined)
-          setData(await load(dates))
-          setFeedback('Policy published. The targeted in-app updates are ready to view.')
-        })}>Publish policy <ArrowRight size={17} /></button>
+          void change('/publish', { ...request, token: review.token, approved }, 'Policy published.')
+        }}>Publish policy <ArrowRight size={17} /></button>
       </Dialog>}
-      {noticeView && data && <Dialog title="Targeted updates" onClose={() => setNoticeView(false)}>
-        {data.notices.length === 0 && <p>Published updates will appear here. The current inbox is empty.</p>}
-        <ul className="notice-list">{data.notices.map(notice => <li key={notice.id}><strong>Student {notice.student_id}</strong><p>{notice.message}</p></li>)}</ul>
+      {noticeView && <Dialog title="Targeted updates" onClose={() => setNoticeView(false)}>
+        {updatesError && <p className="message bad" role="alert">Delivery status is unavailable. {updatesError}</p>}
+        {!updates && !updatesError && <p role="status">Checking delivery status…</p>}
+        {updates && <>
+          <p className="muted">Policy v{updates.policy_version} · Itinerary v{updates.itinerary_version}</p>
+          <p role="status">{updates.delivery.status === 'none' ? 'No targeted updates for this version.'
+            : updates.delivery.status === 'delivered' ? `Delivered ${updates.delivery.delivered} of ${updates.delivery.expected} updates.`
+            : `Delivery pending. ${updates.delivery.delivered} of ${updates.delivery.expected} updates delivered.`}</p>
+          <ul className="notice-list">{updates.notices.map(notice => <li key={notice.id}><strong>Student {notice.student_id}</strong><p>{notice.message}</p></li>)}</ul>
+        </>}
+        <button className="secondary compact" onClick={() => {
+          setUpdates(undefined)
+          setUpdatesError('')
+          setUpdatesRefresh(value => value + 1)
+        }}>Refresh updates</button>
       </Dialog>}
     </main>
   </>

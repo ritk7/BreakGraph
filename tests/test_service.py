@@ -71,10 +71,10 @@ def test_delivery_ignores_drafts_and_repeated_events():
     store = MemoryStore()
     _, review = post(store, "review")
     deliver({"kind": "draft", "notices": review["notices"]}, store)
-    assert store.notices(2) == []
+    assert store.notices(2, 1) == []
     for _ in range(3):
         deliver({"kind": "policy_published", "notices": review["notices"]}, store)
-    assert store.notices(2) == review["notices"]
+    assert store.notices(2, 1) == review["notices"]
 
 
 def test_concurrent_writes_from_one_snapshot_have_one_winner():
@@ -101,3 +101,107 @@ def test_concurrent_writes_from_one_snapshot_have_one_winner():
             )
         )
     assert sorted(results) == [False, True]
+
+
+def read_updates(store, **query):
+    return dispatch(store, "GET", "/api/updates", query, {})[1]
+
+
+def publish(store, closure="2026-12-22"):
+    request = {**DRAFT, "closure": closure}
+    status, review = post(store, "review", request)
+    assert status == 200
+    status, response = post(
+        store, "publish", {**request, "token": review["token"], "approved": True}
+    )
+    assert status == 200
+    return response
+
+
+@pytest.mark.parametrize(("closure", "uncovered"), [("2026-12-20", 2), ("2026-12-22", 0)])
+def test_confirming_after_publish_replaces_stale_notice_content(closure, uncovered):
+    store = MemoryStore()
+    current = publish(store, closure)
+    old = read_updates(store, student_id="C")["notices"][0]
+    assert f"{uncovered + 2} uncovered nights" in old["message"]
+
+    assert post(store, "confirm-alternative", current) == (
+        200,
+        {"policy_version": 2, "itinerary_version": 2},
+    )
+    updated = read_updates(store, student_id="C")
+    assert (updated["policy_version"], updated["itinerary_version"]) == (2, 2)
+    if uncovered:
+        assert len(updated["notices"]) == 1
+        notice = updated["notices"][0]
+        assert f"{uncovered} uncovered nights" in notice["message"]
+        assert notice["id"] != old["id"]
+    else:
+        assert updated["notices"] == []
+        assert [item["student_id"] for item in view(store)["notices"]] == ["F"]
+    assert updated["delivery"] == {
+        "status": "delivered",
+        "delivered": 4 if uncovered else 1,
+        "expected": 4 if uncovered else 1,
+    }
+
+
+def test_async_status_excludes_old_receipts_even_when_events_arrive_out_of_order():
+    class QueuedStore(MemoryStore):
+        def __init__(self):
+            super().__init__()
+            self.events = []
+
+        def write(self, before, after, event=None):
+            super().write(before, after)
+            if event:
+                self.events.append(event)
+
+    store = QueuedStore()
+    assert read_updates(store)["delivery"] == {"status": "none", "delivered": 0, "expected": 0}
+    current = publish(store)
+    assert read_updates(store)["delivery"] == {"status": "pending", "delivered": 0, "expected": 2}
+
+    store.put_notice(store.events[0]["notices"][0])
+    assert read_updates(store)["delivery"] == {"status": "partial", "delivered": 1, "expected": 2}
+
+    assert post(store, "confirm-alternative", current)[0] == 200
+    deliver(store.events[0], store)
+    deliver(store.events[0], store)
+    assert read_updates(store)["notices"] == []
+    assert read_updates(store)["delivery"] == {"status": "pending", "delivered": 0, "expected": 1}
+
+    for event in (store.events[1], store.events[0], store.events[1]):
+        deliver(event, store)
+    inbox = read_updates(store)
+    assert inbox["delivery"] == {"status": "delivered", "delivered": 1, "expected": 1}
+    assert [notice["student_id"] for notice in inbox["notices"]] == ["F"]
+    assert read_updates(store, student_id="C")["notices"] == []
+    assert read_updates(store, student_id="F")["delivery"] == inbox["delivery"]
+
+
+def test_legacy_receipt_is_served_with_current_content():
+    store = MemoryStore()
+    before = store.read()
+    store.write(
+        before,
+        replace(
+            before,
+            closure="2026-12-20",
+            policy_version=2,
+            itinerary_version=2,
+            alternative_confirmed=True,
+            expected_notices=4,
+        ),
+    )
+    store.put_notice(
+        {
+            "id": "policy-2-student-C",
+            "policy_version": 2,
+            "student_id": "C",
+            "message": "You have 4 uncovered nights.",
+        }
+    )
+    result = read_updates(store, student_id="C")
+    assert "2 uncovered nights" in result["notices"][0]["message"]
+    assert result["delivery"] == {"status": "partial", "delivered": 1, "expected": 4}

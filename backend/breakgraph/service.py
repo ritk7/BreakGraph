@@ -32,17 +32,21 @@ class State:
     itinerary_version: int = 1
     alternative_confirmed: bool = False
     expected_notices: int = 0
+    notice_itinerary_version: int | None = None
 
 
 class Store(Protocol):
     def read(self) -> State: ...
     def write(self, before: State, after: State, event: dict | None = None) -> None: ...
-    def notices(self, version: int) -> list[dict]: ...
+    def notices(self, version: int, itinerary_version: int | None = None) -> list[dict]: ...
     def put_notice(self, notice: dict) -> None: ...
 
 
+NOTICE_EVENT_KINDS = {"policy_published", "notice_plan_updated"}
+
+
 def deliver(event: dict, store: Store) -> None:
-    if event.get("kind") == "policy_published":
+    if event.get("kind") in NOTICE_EVENT_KINDS:
         for notice in event["notices"]:
             store.put_notice(notice)
 
@@ -65,9 +69,14 @@ class MemoryStore:
             if event:
                 deliver(event, self)
 
-    def notices(self, version):
+    def notices(self, version, itinerary_version=None):
         with self._lock:
-            return [item for item in self._notices.values() if item["policy_version"] == version]
+            return [
+                item
+                for item in self._notices.values()
+                if item["policy_version"] == version
+                and item.get("itinerary_version") == itinerary_version
+            ]
 
     def put_notice(self, notice):
         with self._lock:
@@ -88,6 +97,37 @@ def versions(state: State) -> dict:
     return {"policy_version": state.policy_version, "itinerary_version": state.itinerary_version}
 
 
+def inbox(store: Store, state: State, student_id: str | None = None) -> dict:
+    notices = (
+        store.notices(state.policy_version, state.notice_itinerary_version)
+        if state.policy_version > 1
+        else []
+    )
+    expected = state.expected_notices
+    if state.policy_version > 1 and state.notice_itinerary_version is None:
+        # Older publications used a policy-only receipt. Keep the receipt, but show
+        # current content and suppress any recipients whose gaps have since resolved.
+        current = notice_event(state, "policy_published")["notices"]
+        targets = {notice["student_id"]: notice["message"] for notice in current}
+        notices = [
+            dict(notice, message=targets[notice["student_id"]])
+            for notice in notices
+            if notice["student_id"] in targets
+        ]
+        expected = len(targets)
+    delivered = len(notices)
+    status = "none"
+    if expected:
+        status = "delivered" if delivered == expected else "partial" if delivered else "pending"
+    return {
+        "notices": [
+            notice for notice in notices if student_id is None or notice["student_id"] == student_id
+        ],
+        "expected_notices": expected,
+        "delivery": {"status": status, "delivered": delivered, "expected": expected},
+    }
+
+
 def dashboard(store: Store, query: dict, *, include_notices: bool = True) -> dict:
     state = store.read()
     roster = students(state.alternative_confirmed)
@@ -102,8 +142,7 @@ def dashboard(store: Store, query: dict, *, include_notices: bool = True) -> dic
         "alternative": dict(
             DEMO_ALTERNATIVE.json(), student_id="C", confirmed=state.alternative_confirmed
         ),
-        "notices": store.notices(state.policy_version) if include_notices else [],
-        "expected_notices": state.expected_notices if include_notices else 0,
+        **(inbox(store, state) if include_notices else {"notices": [], "expected_notices": 0}),
     }
 
 
@@ -116,8 +155,8 @@ def check_versions(state: State, request: dict) -> None:
             raise StaleVersion("Policy or itinerary changed. Review the latest simulation.")
 
 
-def publication_event(state: State, closure: date) -> dict:
-    version = state.policy_version + 1
+def notice_event(state: State, kind: str) -> dict:
+    closure = date.fromisoformat(state.closure)
     scenario = simulate(students(state.alternative_confirmed), closure)
     date_label = closure.strftime("%B %d, %Y")
     notices = []
@@ -132,18 +171,24 @@ def publication_event(state: State, closure: date) -> dict:
             update = f"You have {count} uncovered {unit}. Please contact housing for assistance."
         notices.append(
             {
-                "id": f"policy-{version}-student-{row['id']}",
-                "policy_version": version,
+                "id": f"policy-{state.policy_version}-itinerary-{state.itinerary_version}-student-{row['id']}",
+                **versions(state),
                 "student_id": row["id"],
                 "message": f"{row['hostel']} closes {date_label}. {update}",
             }
         )
     return {
-        "kind": "policy_published",
-        "version": version,
+        "kind": kind,
+        "version": state.policy_version,
+        "itinerary_version": state.itinerary_version,
         "closure": scenario["closure"],
         "notices": notices,
     }
+
+
+def publication_event(state: State, closure: date) -> dict:
+    published = replace(state, closure=closure.isoformat(), policy_version=state.policy_version + 1)
+    return notice_event(published, "policy_published")
 
 
 def review(state: State, request: dict) -> dict:
@@ -163,15 +208,7 @@ def dispatch(
             return 200, dashboard(store, query, include_notices=not public)
         if method == "GET" and path == "/api/updates" and not public:
             state = store.read()
-            student_id = query.get("student_id")
-            return 200, {
-                **versions(state),
-                "notices": [
-                    notice
-                    for notice in store.notices(state.policy_version)
-                    if student_id is None or notice["student_id"] == student_id
-                ],
-            }
+            return 200, {**versions(state), **inbox(store, state, query.get("student_id"))}
         if (
             public
             or method != "POST"
@@ -191,7 +228,15 @@ def dispatch(
             updated = replace(
                 state, alternative_confirmed=True, itinerary_version=state.itinerary_version + 1
             )
-            store.write(state, updated)
+            event = None
+            if state.policy_version > 1:
+                event = notice_event(updated, "notice_plan_updated")
+                updated = replace(
+                    updated,
+                    notice_itinerary_version=updated.itinerary_version,
+                    expected_notices=len(event["notices"]),
+                )
+            store.write(state, updated, event)
             return 200, versions(updated)
 
         reviewed = review(state, request)
@@ -206,6 +251,7 @@ def dispatch(
             closure=event["closure"],
             policy_version=event["version"],
             expected_notices=len(event["notices"]),
+            notice_itinerary_version=state.itinerary_version,
         )
         store.write(state, updated, event)
         return 200, versions(updated)

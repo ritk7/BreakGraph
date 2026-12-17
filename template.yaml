@@ -104,7 +104,7 @@ Resources:
             FunctionResponseTypes: [ReportBatchItemFailures]
             FilterCriteria:
               Filters:
-                - Pattern: '{"dynamodb":{"NewImage":{"kind":{"S":["policy_published"]}}}}'
+                - Pattern: '{"dynamodb":{"NewImage":{"kind":{"S":["policy_published","notice_plan_updated"]}}}}'
 
   ApiLogs:
     Type: AWS::Logs::LogGroup

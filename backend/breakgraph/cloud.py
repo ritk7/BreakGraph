@@ -11,7 +11,7 @@ import boto3
 from botocore.exceptions import ClientError
 
 from .local import request_json
-from .service import StaleVersion, State, deliver, dispatch, versions
+from .service import NOTICE_EVENT_KINDS, StaleVersion, State, deliver, dispatch, versions
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -34,6 +34,11 @@ def decode(record):
 
 
 STATE_KEY = {"pk": string("DEMO"), "sk": string("STATE")}
+
+
+def notice_partition(version, itinerary_version):
+    base = f"NOTICES#{version}"
+    return base if itinerary_version is None else f"{base}#{itinerary_version}"
 
 
 class DynamoStore:
@@ -68,7 +73,7 @@ class DynamoStore:
             }
         ]
         if event:
-            record = item("PUBLICATION", str(event["version"]), event)
+            record = item("PUBLICATION", f"{event['version']}#{event['itinerary_version']}", event)
             record["kind"] = string(event["kind"])
             writes.append(
                 {
@@ -93,12 +98,14 @@ class DynamoStore:
                     ) from error
             raise
 
-    def notices(self, version):
+    def notices(self, version, itinerary_version=None):
         pages = self.client.get_paginator("query").paginate(
             TableName=self.table,
             ConsistentRead=True,
             KeyConditionExpression="pk = :partition",
-            ExpressionAttributeValues={":partition": string(f"NOTICES#{version}")},
+            ExpressionAttributeValues={
+                ":partition": string(notice_partition(version, itinerary_version))
+            },
         )
         return [decode(record) for page in pages for record in page["Items"]]
 
@@ -106,7 +113,11 @@ class DynamoStore:
         try:
             self.client.put_item(
                 TableName=self.table,
-                Item=item(f"NOTICES#{notice['policy_version']}", notice["id"], notice),
+                Item=item(
+                    notice_partition(notice["policy_version"], notice.get("itinerary_version")),
+                    notice["id"],
+                    notice,
+                ),
                 ConditionExpression="attribute_not_exists(pk)",
             )
         except self.client.exceptions.ConditionalCheckFailedException:
@@ -153,13 +164,19 @@ def stream_handler(event, _context):
     for record in event["Records"]:
         stream = record["dynamodb"]
         image = stream.get("NewImage", {})
-        if record["eventName"] != "INSERT" or image.get("kind") != string("policy_published"):
+        if (
+            record["eventName"] != "INSERT"
+            or image.get("kind", {}).get("S") not in NOTICE_EVENT_KINDS
+        ):
             continue
         try:
             publication = decode(image)
             deliver(publication, database())
             logger.info(
-                "policy_version=%s targets=%s", publication["version"], len(publication["notices"])
+                "policy_version=%s itinerary_version=%s targets=%s",
+                publication["version"],
+                publication.get("itinerary_version"),
+                len(publication["notices"]),
             )
         except Exception:
             logger.exception("Notification delivery failed.")
