@@ -1,0 +1,20 @@
+# BreakGraph — development instructions
+
+Build a university winter-break housing policy simulator: test policies before they disrupt lives. Administrator is the primary user; students benefit. Use only fictional, explicitly labelled demo data. No real student records, secrets, or account identifiers in the repository.
+
+## Scope
+React, TypeScript, Tailwind, Recharts only where useful; Python, pytest, AWS SAM. Browser -> API Gateway -> Lambda -> DynamoDB; DynamoDB Streams -> Lambda -> targeted in-app notifications; Amplify hosting and CloudWatch logs. No LLM, paid APIs, booking, chatbot, PDF parsing, travel integrations, or full authentication in the synthetic local demo. Do not expose unauthenticated mutation endpoints publicly.
+
+## Core
+Calculate uncovered nights as required accommodation interval minus union of hostel availability, confirmed alternative stays and approved exceptions. Use half-open date intervals, consistent date boundaries, no double counting. Missing plans remain unknown. Compare closure dates within administrator-confirmed operating limits. Model anonymous student ID, hostel, required dates, accommodation intervals, policy versions, exceptions, impact gaps/reasons, notifications. Conditional writes reject stale policy or itinerary versions; idempotent notification keys prevent duplicates. Draft simulation never sends notifications. Human review before publication.
+
+## Demo fixture and UI
+8–20 fictional records. Existing closure Dec 24, proposed Dec 20: 3 affected, 7 uncovered nights. Compare Dec 22: 1 affected, 2 nights. Confirm remaining student's alternative: zero known gaps, one incomplete plan still unknown. Derive all numbers from actual fixture and algorithm. Student C departs Dec 24, closure Dec 20 yields four uncovered nights. Main simulator shows existing/proposed dates, affected count, uncovered nights, incomplete plans, timeline, alternative comparison, inline explanation, review/publish and targeted updates. Maximum three screens, responsive, no color-only status. Midnight #14263D, snow #F8FAFC, conflict #DC4545, resolved #15966B, Inter. First meaningful result within 15 seconds target.
+
+## Acceptance
+Test no conflict; closure before departure; departure on closure date; partial alternative; overlapping coverage; missing plan unknown; correct alternative comparison; stale policy or itinerary rejection; repeated event no duplicate; unpublished draft no notifications. Run real tests and report actual results. Stretch 1000 records under 2 seconds only if measured. No invented benchmarks, fake deployments or user feedback.
+
+## Execution
+Inspect existing files and preserve user changes. Build thin local slice first: deterministic engine and fixture, tests, simulator UI, then local API and AWS infrastructure templates. Implement versioned publishing and notification handling. Run lint, typecheck, build and tests; fix failures. Maintain README with local run instructions, architecture, limitations and AI/third-party attribution. Commit logical changes. Request approval for network commands as needed. Do not deploy or provision AWS resources until explicit user approval after checking Free plan service eligibility, IAM permissions and costs. AWS profile breakgraph, region ap-southeast-2. Zero out-of-pocket spending authorized; proposed credit target $5 is not a hard cap. No upgrades, purchases, broad IAM changes or credential exposure. Keep sandbox approval controls. If cloud blocked, use SAM local where feasible and disclose. Do not claim cloud functionality is verified unless actually tested. Do not submit the hackathon on user's behalf without explicit instruction.
+
+Demo target 2:05, under 3 minutes: human problem, documented Amherst incident, live synthetic before/after, actual AWS evidence if verified, test evidence, closing line. Official event and rules: https://www.wemakedevs.org/aws/winter and https://www.wemakedevs.org/aws/winter/rules. Internal submission target Dec 20 20:00 IST. Prioritize working core over unstable extras. Stop for genuine blockers or approvals; otherwise proceed through local implementation and tests.
