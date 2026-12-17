@@ -21,10 +21,19 @@ def students(alternative_confirmed: bool = False) -> tuple[Student, ...]:
     return (
         Student("A", "North Hall", Stay(dec(18), dec(21))),
         Student("B", "Birch Hall", Stay(dec(18), dec(22))),
-        Student("C", "North Hall", Stay(dec(18), dec(24)),
-                alternatives=(DEMO_ALTERNATIVE,) if alternative_confirmed else ()),
-        Student("D", "Birch Hall", Stay(dec(18), dec(23)),
-                alternatives=(Stay(dec(20), dec(22)),), exceptions=(Stay(dec(21), dec(23)),)),
+        Student(
+            "C",
+            "North Hall",
+            Stay(dec(18), dec(24)),
+            alternatives=(DEMO_ALTERNATIVE,) if alternative_confirmed else (),
+        ),
+        Student(
+            "D",
+            "Birch Hall",
+            Stay(dec(18), dec(23)),
+            alternatives=(Stay(dec(20), dec(22)),),
+            exceptions=(Stay(dec(21), dec(23)),),
+        ),
         Student("E", "North Hall", Stay(dec(18), dec(20))),
         Student("F", "Birch Hall", None),
         Student("G", "North Hall", Stay(dec(18), dec(19))),

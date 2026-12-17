@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
+  --color-midnight: #14263d;
+  --color-snow: #f8fafc;
+  --color-conflict: #dc4545;
+  --color-resolved: #15966b;
+}
+
+@layer base {
+  body { @apply bg-snow font-sans text-midnight; }
+  button, select { @apply cursor-pointer; }
+  button:disabled { @apply cursor-not-allowed opacity-50; }
+  button:focus-visible, select:focus-visible, a:focus-visible, input:focus-visible {
+    @apply outline-2 outline-offset-3 outline-blue-600;
+  }
+}
+
+@layer components {
+  .shell { @apply mx-auto max-w-[1256px] px-4 sm:px-7; }
+  .topbar { @apply bg-midnight text-white; }
+  .nav { @apply flex min-h-16 items-center justify-between gap-3; }
+  .brand { @apply flex items-center gap-2.5 text-lg font-extrabold tracking-tight; }
+  .brand-mark { @apply grid size-8 place-items-center rounded-lg bg-[#bedde9] text-midnight; }
+  .nav-right { @apply flex items-center gap-3 sm:gap-5; }
+  .demo-label { @apply rounded-full border border-[#59738c] px-2.5 py-1 text-xs text-[#e0edf7]; }
+  .nav-button { @apply flex items-center gap-1.5 rounded-lg p-1.5 text-sm hover:bg-white/10; }
+  .nav-button > span:first-of-type { @apply hidden sm:inline; }
+  .count { @apply min-w-5 rounded-full bg-white/15 px-1 text-center text-xs; }
+  .main { @apply py-6 sm:py-8; }
+  .page-heading { @apply mb-6 flex flex-wrap items-center justify-between gap-4; }
+  h1 { @apply text-3xl leading-tight font-bold tracking-tight sm:text-4xl; }
+  .page-heading p { @apply mt-2 text-sm text-slate-600 sm:text-base; }
+  .primary, .secondary { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors; }
+  .primary { @apply bg-midnight text-white hover:bg-[#2a4563]; }
+  .secondary { @apply border border-slate-300 bg-white text-midnight hover:bg-slate-100; }
+  .compact { @apply min-h-8 px-2.5 py-1 text-xs; }
+  .full { @apply w-full; }
+  .card { @apply rounded-xl border border-[#dce5ee] bg-white shadow-[0_1px_2px_#14263d08]; }
+  .dates { @apply mb-4 grid sm:grid-cols-3; }
+  .date-field { @apply flex items-center gap-3 px-4 py-3.5 text-slate-600 sm:px-5; }
+  .date-field + .date-field { @apply border-t border-slate-200 sm:border-t-0 sm:border-l; }
+  .date-field label, .date-field span, .comparison-label { @apply block text-xs font-medium text-slate-600; }
+  .date-field strong, .date-field select { @apply block text-sm font-semibold text-midnight; }
+  .date-field select { @apply mt-0.5 rounded border border-slate-300 bg-snow px-1 py-0.5; }
+  .stats { @apply mb-5 grid gap-3 sm:grid-cols-3; }
+  .stat { @apply flex gap-3 px-4 py-3.5 sm:px-5; }
+  .stat-icon { @apply grid size-9 shrink-0 place-items-center rounded-lg; }
+  .red { @apply bg-[#fdf0ef] text-[#ad3434]; }
+  .amber { @apply bg-[#fff4dc] text-[#835511]; }
+  .stat h2 { @apply text-sm font-medium text-slate-600; }
+  .stat strong { @apply block text-3xl leading-tight font-bold tabular-nums; }
+  .stat p { @apply mt-0.5 text-xs text-slate-600; }
+  .detail-grid { @apply grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]; }
+  .side-stack { @apply grid gap-4 md:grid-cols-2 lg:grid-cols-1; }
+  .panel { @apply min-w-0 p-4 sm:p-5; }
+  .panel-heading { @apply mb-4 flex flex-wrap items-center justify-between gap-2; }
+  .panel h2, dialog h2 { @apply text-lg font-bold tracking-tight; }
+  .panel-heading p, .muted, .reason { @apply text-sm text-slate-600; }
+  .section-title { @apply mb-3 flex items-center gap-2; }
+  .section-title svg { @apply shrink-0 text-slate-600; }
+  .comparison-label select { @apply mt-1 block min-h-9 w-full rounded-md border border-slate-300 bg-snow px-2 text-sm font-semibold text-midnight; }
+  .comparison-result { @apply mt-3 text-sm; }
+  .comparison-result span, footer span { @apply mx-1 text-slate-500; }
+  .side-stack .full { @apply mt-3; }
+  .student-status { @apply my-2; }
+  .reason { @apply mt-2; }
+  .alternative-box { @apply mt-3 rounded-lg border border-slate-200 bg-snow p-3 text-sm text-slate-700; }
+  .timeline-wrap { @apply overflow-x-auto; }
+  .timeline { @apply w-full border-collapse text-left text-xs; }
+  .timeline th, .timeline td { @apply border-b border-slate-200 px-1 py-2.5 whitespace-nowrap; }
+  .timeline thead th { @apply bg-snow font-semibold text-slate-600; }
+  .timeline th:first-child { @apply min-w-22 pl-2.5; }
+  .timeline th:last-child, .timeline td:last-child { @apply pl-2; }
+  .timeline th:not(:first-child, :last-child), .timeline td:not(:last-child) { @apply min-w-11 text-center; }
+  .timeline small { @apply block text-[11px] font-normal text-slate-600; }
+  .timeline .closure { @apply border-l-2 border-[#b65a55] bg-[#fff7f5]; }
+  .night { @apply mx-auto grid h-6 w-8 place-items-center rounded text-xs font-bold; }
+  .hostel { @apply bg-[#e4edf8] text-[#2b4e78]; }
+  .alternative { @apply bg-[#d9f2e8] text-[#126649]; }
+  .exception { @apply bg-[#eee6f8] text-[#674387]; }
+  .gap { @apply bg-[#fde1dd] text-[#9d2929]; box-shadow: inset 0 -2px #dc4545; }
+  .uncertain { @apply bg-[#fff1d6] text-[#80530d]; }
+  .none { @apply bg-slate-100 text-slate-600; }
+  .legend { @apply mt-4 flex flex-wrap gap-1.5 text-[11px]; }
+  .legend span { @apply rounded px-2 py-1; }
+  .status { @apply inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold whitespace-nowrap; }
+  .status.affected { @apply bg-[#fdeceb] text-[#9f2a2a]; }
+  .status.covered { @apply bg-[#e3f5ed] text-[#146047]; }
+  .status.unknown { @apply bg-[#fff2d7] text-[#80530d]; }
+  .message { @apply mb-4 rounded-lg border px-3 py-2 text-sm; }
+  .message.bad { @apply border-conflict bg-[#fff0ed] text-[#992828]; }
+  .message.good { @apply border-resolved bg-[#e3f5ed] text-[#146047]; }
+  footer { @apply mt-5 text-sm text-slate-600; }
+  dialog { @apply fixed inset-0 m-auto max-h-[85vh] w-[min(34rem,calc(100%-2rem))] overflow-y-auto rounded-xl border border-slate-300 bg-white p-5 text-sm text-midnight shadow-xl; }
+  dialog::backdrop { @apply bg-midnight/60; }
+  .notice-list { @apply my-3 space-y-2; }
+  .notice-list li { @apply rounded-lg border border-slate-200 bg-snow p-3; }
+  .notice-list li p { @apply mt-1; }
+  .approval { @apply my-4 flex items-start gap-2; }
+  .approval input { @apply mt-0.5 size-4 shrink-0; }
+}

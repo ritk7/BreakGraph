@@ -46,8 +46,13 @@ def impact(student: Student, closure: date) -> dict:
     row = {"id": student.id, "hostel": student.hostel, "coverage": [], "gaps": []}
     required = student.required
     if required is None:
-        return dict(row, status="unknown", required=None, nights=None,
-                    reason="Required stay dates are missing.")
+        return dict(
+            row,
+            status="unknown",
+            required=None,
+            nights=None,
+            reason="Required stay dates are missing.",
+        )
 
     sources = [("alternative", stay) for stay in student.alternatives]
     sources.extend(("exception", stay) for stay in student.exceptions)
@@ -63,7 +68,8 @@ def impact(student: Student, closure: date) -> dict:
         coverage=[dict(stay.json(), kind=kind) for kind, stay in sources],
         reason=(
             "The hostel closes before the required stay ends. These nights have no confirmed coverage."
-            if gaps else "Confirmed accommodation covers every required night."
+            if gaps
+            else "Confirmed accommodation covers every required night."
         ),
     )
 
