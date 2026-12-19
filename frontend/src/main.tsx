@@ -100,7 +100,7 @@ function BreakCurve({ explore, variant, closure, onSelect }: {
 }) {
   const closures = explore.variants.pending.scenarios.map(scenario => scenario.closure)
   const peak = Math.max(...Object.values(explore.variants).flatMap(entry => entry.scenarios.map(item => item.nights)))
-  const top = Math.max(8, Math.ceil(peak / 2) * 2)
+  const top = Math.max(8, Math.ceil((peak + 2) / 2) * 2)
   const plotWidth = CHART.width - CHART.left - CHART.right
   const plotHeight = CHART.height - CHART.top - CHART.bottom
   const step = closures.length > 1 ? (plotWidth - 2 * CHART.inset) / (closures.length - 1) : 0
@@ -124,10 +124,12 @@ function BreakCurve({ explore, variant, closure, onSelect }: {
     {earliest && closures.includes(earliest) && <g className="curve-safe" aria-hidden="true">
       <rect x={x(closures.indexOf(earliest)) - step / 2} y={CHART.top - 22}
         width={CHART.width - CHART.right - x(closures.indexOf(earliest)) + step / 2} height={y(0) - CHART.top + 22} rx={8} />
-      <text x={x(closures.indexOf(earliest)) - step / 2 + 8} y={CHART.top - 8}>No known gaps</text>
+      <text x={x(closures.indexOf(earliest)) - step / 2 + 8} y={CHART.top - 8}>
+        <tspan className="safe-long">No known gaps</tspan><tspan className="safe-short">No gaps</tspan>
+      </text>
     </g>}
     {selectedIndex >= 0 && <line className="curve-selected" style={{ transform: `translateX(${x(selectedIndex)}px)` }}
-      x1={0} x2={0} y1={CHART.top - 6} y2={y(0)} />}
+      x1={0} x2={0} y1={Math.min(y(active.scenarios[selectedIndex].nights) + 10, y(0))} y2={y(0)} />}
     {(['pending', 'assumed_confirmed'] as Variant[]).map(name => {
       const scenarios = explore.variants[name].scenarios
       const on = name === variant
@@ -399,7 +401,7 @@ function App() {
             <div><dt>Versions</dt><dd>Policy v{data.policy_version} · Itinerary v{data.itinerary_version}</dd></div>
             <div><dt>Student {data.alternative.student_id}’s stay</dt><dd>{data.alternative.confirmed ? 'Confirmed' : 'Not confirmed'}</dd></div>
           </dl>
-          <label className="comparison-label">Proposed closure to publish
+          <label className="comparison-label">{readOnly ? 'Proposed closure (check only)' : 'Proposed closure to publish'}
             <select disabled={busy} value={dates.proposed} onChange={event => {
               const proposed = event.target.value
               void act(() => refresh({ ...dates, proposed }))

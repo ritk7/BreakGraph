@@ -72,6 +72,7 @@
   .curve-hit { fill: transparent; }
   .curve-safe rect { fill: #15966b; opacity: .09; transition: all .35s ease; }
   .curve-safe text { fill: #126649; font-size: 12px; font-weight: 700; }
+  .safe-short { display: none; }
   .closure-picker { @apply mt-2 grid grid-cols-5 gap-1 sm:gap-2; }
   .closure-picker button { @apply grid min-w-0 justify-items-center gap-0.5 rounded-lg border border-slate-300 bg-white px-1 py-1.5 text-[11px] text-slate-700 hover:border-slate-500 sm:text-xs; }
   .closure-picker button strong { @apply text-lg leading-none font-bold text-midnight tabular-nums sm:text-xl; }
@@ -182,7 +183,10 @@
 }
 
 @media (max-width: 640px) {
-  .curve-tick, .curve-axis, .curve-safe text { font-size: 20px; }
+  .curve-tick, .curve-axis { font-size: 20px; }
+  .curve-safe text { font-size: 18px; }
+  .safe-long { display: none; }
+  .safe-short { display: inline; }
   .curve-date { font-size: 22px; }
   .curve-existing { font-size: 18px; }
   .curve-point text { font-size: 26px; }
