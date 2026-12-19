@@ -15,6 +15,7 @@ COMPARISON_CLOSURE = dec(22)
 EARLIEST_CLOSURE = dec(20)
 LATEST_CLOSURE = dec(24)
 DEMO_ALTERNATIVE = Stay(dec(22), dec(24))
+DEMO_ALTERNATIVE_PLACE = "Cedar Guesthouse"
 
 
 def students(alternative_confirmed: bool = False) -> tuple[Student, ...]:

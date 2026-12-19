@@ -41,25 +41,61 @@
   .page-actions { @apply flex flex-wrap gap-2; }
   .hero { @apply overflow-hidden rounded-2xl p-3.5 sm:p-6; }
   .hero-heading { @apply mb-4 flex flex-wrap items-center justify-between gap-2 sm:mb-5; }
-  .hero-heading h2 { @apply text-xl font-bold tracking-tight sm:text-2xl; }
+  .hero-heading h2, .timeline-title { @apply text-lg font-bold tracking-tight sm:text-xl; }
+  .eyebrow { @apply mb-2 inline-flex items-center gap-1.5 rounded-full bg-[#eef3f8] px-2.5 py-1 text-xs font-semibold text-[#365474]; }
+  .headline { @apply max-w-4xl text-2xl leading-tight font-bold tracking-tight text-midnight sm:text-[2rem]; }
+  .subline { @apply mt-2 max-w-4xl text-sm text-slate-700 sm:text-base; }
+  .hero-grid { @apply my-5 grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]; }
+  .curve-card { @apply min-w-0 rounded-xl border border-slate-200 bg-snow p-2 sm:p-4; }
+  .hero-side { @apply flex min-w-0 flex-col gap-3; }
+  .hero-side .stats { @apply my-0; }
+  .curve { @apply block h-auto w-full select-none; }
+  .curve-grid { stroke: #dbe4ee; stroke-width: 1; }
+  .curve-tick, .curve-axis, .curve-existing { fill: #52657a; font-size: 12px; }
+  .curve-axis { font-weight: 600; }
+  .curve-existing { font-size: 11px; font-style: italic; }
+  .curve-date { fill: #3b4f66; font-size: 13px; font-weight: 600; }
+  .curve-date.on { fill: #14263d; font-weight: 800; }
+  .curve-selected { stroke: #14263d; stroke-width: 2; stroke-dasharray: 4 4; transition: transform .35s ease; }
+  .curve-series { transition: opacity .3s ease; }
+  .curve-series.muted { opacity: .35; }
+  .curve-line { fill: none; stroke-width: 3; stroke-linejoin: round; }
+  .curve-area { opacity: 0; transition: opacity .35s ease; }
+  .curve-series.active .curve-area { opacity: .14; }
+  .curve-series.pending .curve-line { stroke: #dc4545; }
+  .curve-series.pending .curve-area, .curve-series.pending circle { fill: #dc4545; }
+  .curve-series.assumed_confirmed .curve-line { stroke: #15966b; stroke-dasharray: 7 5; }
+  .curve-series.assumed_confirmed .curve-area, .curve-series.assumed_confirmed circle { fill: #15966b; }
+  .curve-point { cursor: pointer; }
+  .curve-point circle { stroke: #fff; stroke-width: 2.5; transition: r .25s ease; }
+  .curve-point text { fill: #14263d; font-size: 15px; font-weight: 800; }
+  .curve-hit { fill: transparent; }
+  .curve-safe rect { fill: #15966b; opacity: .09; transition: all .35s ease; }
+  .curve-safe text { fill: #126649; font-size: 12px; font-weight: 700; }
+  .closure-picker { @apply mt-2 grid grid-cols-5 gap-1 sm:gap-2; }
+  .closure-picker button { @apply grid min-w-0 justify-items-center gap-0.5 rounded-lg border border-slate-300 bg-white px-1 py-1.5 text-[11px] text-slate-700 hover:border-slate-500 sm:text-xs; }
+  .closure-picker button strong { @apply text-lg leading-none font-bold text-midnight tabular-nums sm:text-xl; }
+  .closure-picker button[aria-pressed="true"] { @apply border-midnight bg-midnight text-white; }
+  .closure-picker button[aria-pressed="true"] strong { @apply text-white; }
+  .hypothesis { @apply rounded-xl border border-dashed border-[#8fb3a5] bg-[#f3faf7] p-3 text-sm; }
+  .toggle { @apply mt-2 grid grid-cols-2 gap-1 rounded-lg bg-white p-1 ring-1 ring-slate-200; }
+  .toggle button { @apply min-h-9 rounded-md px-2 text-sm font-semibold text-slate-600 hover:bg-slate-100; }
+  .toggle button[aria-pressed="true"] { @apply bg-midnight text-white hover:bg-midnight; }
+  .hint { @apply mt-2 flex items-start gap-1.5 text-xs text-slate-600; }
+  .hint svg { @apply mt-px shrink-0; }
+  .curve-legend .key { @apply flex items-center gap-1.5 bg-transparent px-0 text-xs text-slate-700; }
+  .curve-legend .key::before { content: ''; @apply inline-block h-0.5 w-6; }
+  .curve-legend .pending::before { background: #dc4545; }
+  .curve-legend .assumed::before { background: repeating-linear-gradient(90deg, #15966b 0 7px, transparent 7px 12px); }
+  .live-panel .source { @apply ml-auto rounded-full bg-[#eef3f8] px-2 py-0.5 text-[11px] font-semibold text-[#365474]; }
+  .live-facts { @apply mb-3 grid gap-1.5 text-sm; }
+  .live-facts > div, .alternative-box dl > div { @apply flex flex-wrap justify-between gap-x-3 border-b border-slate-100 pb-1.5; }
+  .live-facts dt, .alternative-box dt { @apply text-slate-600; }
+  .live-facts dd, .alternative-box dd { @apply font-semibold; }
+  .alternative-box dl { @apply grid w-full gap-1.5; }
+  .phone { @apply mx-auto my-3 max-w-xs rounded-[1.6rem] border-[6px] border-midnight bg-snow p-3 shadow-lg; }
+  .phone-title { @apply border-b border-slate-200 pb-2 text-center text-xs font-semibold text-slate-600; }
   .hero-heading p { @apply mt-1 text-sm text-slate-600; }
-  .replay-context { @apply mb-2 text-xs font-medium text-slate-600 sm:text-sm; }
-  .replay-steps { @apply grid grid-cols-3 gap-1.5 sm:gap-4; }
-  .replay-step {
-    @apply relative grid min-w-0 justify-items-start gap-1 rounded-lg border border-slate-300
-      bg-snow px-2 py-2.5 text-left text-xs text-slate-700 hover:border-slate-500 sm:p-4 sm:text-sm;
-  }
-  .replay-step strong { @apply text-3xl leading-none font-bold text-midnight tabular-nums sm:text-4xl; }
-  .replay-step span:first-child { @apply font-semibold; }
-  .replay-step[aria-pressed="true"] { @apply border-midnight bg-midnight text-white; }
-  .replay-step[aria-pressed="true"] strong { @apply text-white; }
-  @media (min-width: 640px) {
-    .replay-step + .replay-step::before {
-      content: '→';
-      @apply pointer-events-none absolute top-1/2 -left-3 z-10 -translate-y-1/2
-        rounded-full bg-white px-1 text-xs font-bold text-midnight;
-    }
-  }
   .dates { @apply grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-snow sm:grid-cols-3; }
   .date-field { @apply flex items-center gap-2 p-2 text-slate-600 sm:px-4 sm:py-3; }
   .date-window { @apply col-span-2 border-t border-slate-200 sm:col-span-1 sm:border-t-0; }
@@ -71,10 +107,13 @@
   .stat > svg { @apply mt-0.5 hidden shrink-0 text-slate-600 sm:block; }
   .stat h3 { @apply text-xs font-medium text-slate-600 sm:text-sm; }
   .stat strong { @apply text-lg font-bold tabular-nums; }
-  .stat p { @apply inline text-xs; }
+  .stat p { @apply block text-[11px] leading-tight text-slate-600 sm:text-xs; }
+  .stat.danger { @apply border-[#f3c4bf] bg-[#fff6f4]; }
+  .stat.danger strong { @apply text-[#b42b2b]; }
+  .stat.safe strong { @apply text-resolved; }
   .stat.unresolved { @apply border-[#ead6af] bg-[#fff8eb] text-[#80530d]; }
   .stat.unresolved h3, .stat.unresolved svg { @apply text-[#80530d]; }
-  .stat.unresolved p { @apply ml-1.5; }
+  .stat.unresolved p { @apply text-[#80530d]; }
   .details { @apply mt-4; }
   .detail-grid { @apply grid items-start gap-4 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]; }
   .panel { @apply min-w-0 p-4 sm:p-5; }
@@ -105,7 +144,7 @@
   .student-row { @apply inline-flex min-h-6 items-center rounded-sm font-semibold underline decoration-slate-400 underline-offset-3 hover:text-blue-800; }
   .row-hostel { @apply hidden text-[11px] font-normal text-slate-600 sm:block; }
   .row-mobile-status { @apply block text-[10px] font-normal text-slate-600 sm:hidden; }
-  .night { @apply mx-auto grid size-6 place-items-center rounded text-xs font-bold sm:h-7 sm:w-11; }
+  .night { @apply mx-auto grid size-6 place-items-center rounded text-xs font-bold sm:h-7 sm:w-11; animation: night-in .4s ease-out both; }
   .hostel { @apply bg-[#e4edf8] text-[#2b4e78]; }
   .alternative { @apply bg-[#d9f2e8] text-[#126649]; }
   .exception { @apply bg-[#eee6f8] text-[#674387]; }
@@ -131,4 +170,20 @@
   .notice-list li p { @apply mt-1; }
   .approval { @apply my-4 flex items-start gap-2; }
   .approval input { @apply mt-0.5 size-4 shrink-0; }
+}
+
+@keyframes night-in {
+  from { transform: scale(.55); opacity: .2; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .night, .curve-selected, .curve-series, .curve-area, .curve-point circle { animation: none; transition: none; }
+}
+
+@media (max-width: 640px) {
+  .curve-tick, .curve-axis, .curve-safe text { font-size: 20px; }
+  .curve-date { font-size: 22px; }
+  .curve-existing { font-size: 18px; }
+  .curve-point text { font-size: 26px; }
 }

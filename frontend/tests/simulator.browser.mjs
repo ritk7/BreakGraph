@@ -7,8 +7,8 @@ import { URL } from 'node:url'
 const app = 'http://127.0.0.1:5173'
 const { chromium } = await import(process.env.BREAKGRAPH_PLAYWRIGHT)
 const repository = new URL('../../', import.meta.url)
-const { dashboard, replay } = JSON.parse(execFileSync(process.env.BREAKGRAPH_PYTHON || 'python3', [
-  '-c', 'import json; from breakgraph.service import dashboard, demo_replay, MemoryStore; print(json.dumps({"dashboard": dashboard(MemoryStore(), {}), "replay": demo_replay()}))',
+const { dashboard, explore } = JSON.parse(execFileSync(process.env.BREAKGRAPH_PYTHON || 'python3', [
+  '-c', 'import json; from breakgraph.service import dashboard, demo_explore, MemoryStore; print(json.dumps({"dashboard": dashboard(MemoryStore(), {}), "explore": demo_explore()}))',
 ], {
   cwd: repository,
   env: { ...process.env, PYTHONPATH: 'backend' },
@@ -29,38 +29,37 @@ function unavailable(route, error) {
   return route.fulfill({ status: 503, json: { error } })
 }
 
-async function withPage(mockApi, check) {
+async function withPage(mockApi, check, ready = 'Affected students') {
   const page = await browser.newPage()
   page.setDefaultTimeout(5000)
   try {
-    await page.route('**/api/**', route => mockApi(route, new URL(route.request().url())))
+    await page.route('**/api/**', route => {
+      const url = new URL(route.request().url())
+      return url.searchParams.get('view') === 'explore' && !mockApi.explore
+        ? ok(route, explore) : mockApi(route, url)
+    })
     await page.goto(app)
-    await page.getByRole('heading', { name: 'Affected students' }).waitFor()
+    await page.getByRole('heading', { name: ready }).waitFor()
     await check(page)
   } finally {
     await page.close()
   }
 }
 
-for (const [label, name, initial] of [
-  ['Proposed closure', 'proposed', '2026-12-20'],
-  ['Comparison date', 'comparison', '2026-12-22'],
-]) {
-  test(`failed ${name} request keeps dates paired with prior results and blocks review`, async () => {
-    await withPage((route, url) => url.searchParams.get(name) === '2026-12-21'
-      ? unavailable(route, 'Simulation temporarily unavailable.')
-      : ok(route, dashboard), async page => {
-      const date = page.getByRole('combobox', { name: new RegExp(`^${label}`) })
-      await date.selectOption('2026-12-21')
-      await page.getByText(/Showing the last successful simulation/).waitFor()
-      assert.equal(await date.inputValue(), initial)
-      assert.equal(await page.getByRole('button', { name: 'Review policy' }).isDisabled(), true)
-      await page.getByRole('button', { name: 'Refresh simulation' }).click()
-      await page.getByText(/Showing the last successful simulation/).waitFor({ state: 'hidden' })
-      assert.equal(await page.getByRole('button', { name: 'Review policy' }).isEnabled(), true)
-    })
+test('a failed proposed-closure request keeps the prior live result and blocks review', async () => {
+  await withPage((route, url) => url.searchParams.get('proposed') === '2026-12-21'
+    ? unavailable(route, 'Simulation temporarily unavailable.')
+    : ok(route, dashboard), async page => {
+    const date = page.getByRole('combobox', { name: /^Proposed closure/ })
+    await date.selectOption('2026-12-21')
+    await page.getByText(/Showing the last successful simulation/).waitFor()
+    assert.equal(await date.inputValue(), '2026-12-20')
+    assert.equal(await page.getByRole('button', { name: 'Review policy' }).isDisabled(), true)
+    await page.getByRole('button', { name: 'Refresh simulation' }).click()
+    await page.getByText(/Showing the last successful simulation/).waitFor({ state: 'hidden' })
+    assert.equal(await page.getByRole('button', { name: 'Review policy' }).isEnabled(), true)
   })
-}
+})
 
 for (const outcome of ['acknowledged', 'unknown']) {
   test(`a write with ${outcome} outcome and failed refresh leaves the simulation marked stale`, async () => {
@@ -73,7 +72,7 @@ for (const outcome of ['acknowledged', 'unknown']) {
       }
       return changeAttempted ? unavailable(route, 'Simulation unavailable.') : ok(route, dashboard)
     }, async page => {
-      const confirm = page.getByRole('button', { name: 'Confirm alternative' })
+      const confirm = page.getByRole('button', { name: 'Confirm stay in live record' })
       await confirm.click()
       await page.getByText(/Showing the last successful simulation/).waitFor()
       assert.equal(await confirm.isDisabled(), true)
@@ -119,38 +118,54 @@ test('publish acknowledgement precedes delivery and inbox polling reports stored
   })
 })
 
-test('the read-only replay updates the timeline and keeps Student F unresolved', async () => {
-  const methods = []
+test('the explorer is served read-only and its hypothesis never touches the live record', async () => {
+  const requests = []
+  const live = { ...dashboard, policy_version: 2, itinerary_version: 2,
+    alternative: { ...dashboard.alternative, confirmed: false } }
   await withPage((route, url) => {
-    methods.push(route.request().method())
-    return ok(route, url.searchParams.get('view') === 'replay' ? replay : dashboard)
+    requests.push(`${route.request().method()} ${url.pathname}${url.search}`)
+    return ok(route, live)
   }, async page => {
     await page.setViewportSize({ width: 375, height: 812 })
-    await page.getByRole('button', { name: 'Replay demo' }).click()
-    const steps = page.getByRole('group', { name: 'Uncovered nights by replay step' })
-    await steps.waitFor()
-    assert.deepEqual(await steps.locator('strong').allTextContents(), ['7', '2', '0'])
+    const headline = page.getByRole('heading', { level: 2, name: /closure leaves/ })
+    assert.equal(await headline.textContent(), 'A Dec 20 closure leaves 3 students with 7 nights and no confirmed place to stay.')
+    const picker = page.getByRole('group', { name: 'Closure date' })
+    assert.deepEqual(await picker.locator('strong').allTextContents(), ['7', '4', '2', '1', '0'])
     const timeline = page.getByRole('table', { name: 'Accommodation coverage by night and fictional student' })
     const studentC = timeline.getByRole('row').filter({ has: page.getByRole('button', { name: 'Student C' }) })
     const studentF = timeline.getByRole('row').filter({ has: page.getByRole('button', { name: 'Student F' }) })
-    assert.match(await studentC.textContent(), /4 uncovered/)
-    assert.match(await studentF.textContent(), /Unresolved/)
-    await steps.getByRole('button', { name: /Dec 22 closure/ }).focus()
+    assert.match(await studentC.textContent(), /4 nights uncovered/)
+    assert.match(await studentF.textContent(), /Dates missing/)
+    const liveRequests = requests.length
+    await picker.getByRole('button', { name: /Dec 22/ }).focus()
     await page.keyboard.press('Enter')
-    assert.match(await studentC.textContent(), /2 uncovered/)
-    await steps.getByRole('button', { name: /Dec 22 \+ stay/ }).click()
+    assert.match(await studentC.textContent(), /2 nights uncovered/)
+    await page.getByRole('button', { name: 'Assume confirmed' }).click()
+    assert.deepEqual(await picker.locator('strong').allTextContents(), ['5', '2', '0', '0', '0'])
     assert.match(await studentC.textContent(), /Covered/)
     assert.equal(await studentC.getByText('Alternative', { exact: true }).count(), 2)
-    assert.match(await studentF.textContent(), /Unresolved/)
-    assert.equal(await page.getByRole('button', { name: 'Publish policy' }).count(), 0)
-    assert.equal(await page.getByRole('button', { name: 'Confirm alternative' }).count(), 0)
+    assert.match(await studentF.textContent(), /Dates missing/)
+    assert.match(await headline.textContent(), /no known gaps, but 1 student has not submitted dates/)
+    const detail = page.getByRole('region', { name: 'Student C' })
+    await detail.getByText('Cedar Guesthouse, Dec 22–Dec 24: assumed confirmed').waitFor()
+    await detail.getByText('Not confirmed · itinerary v2').waitFor()
+    const livePanel = page.getByRole('region', { name: 'Live policy' })
+    await livePanel.getByText('Policy v2 · Itinerary v2').waitFor()
+    assert.match(await livePanel.textContent(), /Student C’s stayNot confirmed/)
     assert.equal(await page.locator('body').evaluate(body => body.scrollWidth), 375)
-    await page.getByRole('button', { name: 'Return to simulator' }).click()
-    assert.equal(await steps.count(), 0)
-    await page.getByRole('button', { name: 'Replay demo' }).click()
-    assert.match(await studentC.textContent(), /4 uncovered/)
-    assert.ok(methods.every(method => method === 'GET'))
+    assert.ok(requests.every(request => request.startsWith('GET ')))
+    assert.equal(requests.length, liveRequests, 'what-if changes must not call the live API')
   })
+})
+
+test('an explorer outage leaves the live policy workflow available', async () => {
+  const mock = (route, url) => url.searchParams.get('view') === 'explore'
+    ? unavailable(route, 'Explorer offline.') : ok(route, dashboard)
+  mock.explore = true
+  await withPage(mock, async page => {
+    await page.getByText('What-if explorer unavailable. Explorer offline.').waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Review policy' }).isEnabled(), true)
+  }, 'Live policy')
 })
 
 test('the student inbox shows only actual receipts for the selected student', async () => {

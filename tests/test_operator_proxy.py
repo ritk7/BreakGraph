@@ -47,6 +47,7 @@ def request(gateway, line, headers=None, body=""):
         ("GET /api/updates?student_id=F&student_id=C", {}, 400),
         ("GET /api/updates?url=https://untrusted.example", {}, 400),
         ("GET /api/simulation?proposed=20261222", {}, 400),
+        ("GET /api/simulation?view=replay", {}, 400),
         ("POST /api/publish", {}, 403),
         ("POST /api/publish", {"Origin": "https://untrusted.example"}, 403),
         ("POST /api/publish", {"Origin": ORIGIN, "Transfer-Encoding": "chunked"}, 400),
@@ -60,7 +61,7 @@ def test_proxy_rejects_invalid_requests_before_signing(line, headers, status):
     gateway.request.assert_not_called()
 
 
-def test_proxy_preserves_same_origin_workflow_and_local_replay():
+def test_proxy_preserves_same_origin_workflow_and_signs_the_explorer():
     gateway = Mock()
     gateway.request.return_value = (200, {"notice": "Fictional receipt"})
     signed = request(gateway, "GET /api/updates?student_id=F")
@@ -70,8 +71,8 @@ def test_proxy_preserves_same_origin_workflow_and_local_replay():
     request(gateway, "POST /api/review", {"Origin": ORIGIN}, '{"policy_version":2}')
     gateway.request.assert_called_with("POST", "/api/review", {}, {"policy_version": 2})
     gateway.reset_mock()
-    assert request(gateway, "GET /api/simulation?view=replay").startswith(b"HTTP/1.0 200")
-    gateway.request.assert_not_called()
+    assert request(gateway, "GET /api/simulation?view=explore").startswith(b"HTTP/1.0 200")
+    gateway.request.assert_called_once_with("GET", "/api/simulation", {"view": "explore"}, None)
 
 
 def test_gateway_signs_the_exact_request_without_relaying_authentication():

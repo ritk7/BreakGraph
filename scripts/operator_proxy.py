@@ -16,7 +16,6 @@ from botocore.auth import SigV4Auth
 from botocore.awsrequest import AWSRequest
 from botocore.exceptions import BotoCoreError
 from breakgraph.local import request_json
-from breakgraph.service import demo_replay
 
 REGION = "ap-southeast-2"
 PROFILE = "breakgraph"
@@ -140,10 +139,12 @@ class OperatorHandler(BaseHTTPRequestHandler):
             query = dict(pairs)
             if len(query) != len(pairs):
                 return self.reject()
-            if path == "/api/simulation" and query == {"view": "replay"}:
-                return self.json_response(200, demo_replay())
             rules = (
-                {"proposed": r"\d{4}-\d{2}-\d{2}", "comparison": r"\d{4}-\d{2}-\d{2}"}
+                {
+                    "proposed": r"\d{4}-\d{2}-\d{2}",
+                    "comparison": r"\d{4}-\d{2}-\d{2}",
+                    "view": r"explore",
+                }
                 if path == "/api/simulation"
                 else {"student_id": r"[A-Z]"}
             )

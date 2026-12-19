@@ -126,6 +126,27 @@ def test_public_simulation_does_not_show_published_notices(monkeypatch):
     assert [item["student_id"] for item in json.loads(targeted["body"])["notices"]] == ["F"]
 
 
+def test_lambda_serves_the_public_explorer_without_touching_dynamodb(monkeypatch):
+    class UntouchedStore:
+        def __getattr__(self, name):
+            raise AssertionError(f"The explorer must not access DynamoDB via {name}")
+
+    monkeypatch.setattr(cloud, "database", UntouchedStore)
+    response = cloud.api_handler(
+        {
+            "httpMethod": "GET",
+            "path": "/api/simulation",
+            "queryStringParameters": {"view": "explore"},
+        },
+        None,
+    )
+    assert response["statusCode"] == 200
+    assert response["headers"]["Access-Control-Allow-Origin"] == "*"
+    body = json.loads(response["body"])
+    assert body["kind"] == "hypothetical"
+    assert body["variants"]["pending"]["scenarios"][0]["nights"] == 7
+
+
 def test_stream_retries_do_not_repeat_already_inserted_notifications(monkeypatch):
     class InterruptedStore(MemoryStore):
         def __init__(self):

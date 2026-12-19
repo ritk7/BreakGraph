@@ -1,6 +1,6 @@
 import json
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 from hashlib import sha256
 from threading import RLock
 from typing import Protocol
@@ -9,6 +9,7 @@ from .engine import simulate
 from .fixture import (
     COMPARISON_CLOSURE,
     DEMO_ALTERNATIVE,
+    DEMO_ALTERNATIVE_PLACE,
     EARLIEST_CLOSURE,
     INITIAL_CLOSURE,
     LATEST_CLOSURE,
@@ -140,24 +141,46 @@ def dashboard(store: Store, query: dict, *, include_notices: bool = True) -> dic
         "comparison": simulate(roster, comparison),
         "limits": {"earliest": EARLIEST_CLOSURE.isoformat(), "latest": LATEST_CLOSURE.isoformat()},
         "alternative": dict(
-            DEMO_ALTERNATIVE.json(), student_id="C", confirmed=state.alternative_confirmed
+            DEMO_ALTERNATIVE.json(),
+            student_id="C",
+            place=DEMO_ALTERNATIVE_PLACE,
+            confirmed=state.alternative_confirmed,
         ),
         **(inbox(store, state) if include_notices else {"notices": [], "expected_notices": 0}),
     }
 
 
-def demo_replay() -> dict:
+def closure_window() -> list[date]:
+    return [
+        EARLIEST_CLOSURE + timedelta(days=offset)
+        for offset in range((LATEST_CLOSURE - EARLIEST_CLOSURE).days + 1)
+    ]
+
+
+def demo_explore() -> dict:
+    """Hypothetical what-if results for the fictional roster.
+
+    Pure and side-effect free: it never reads or writes the store, so the published
+    policy and recorded itinerary cannot change what the explorer shows.
+    """
+    variants = {}
+    for name, assumed in (("pending", False), ("assumed_confirmed", True)):
+        scenarios = [simulate(students(assumed), closure) for closure in closure_window()]
+        variants[name] = {
+            "alternative_assumed_confirmed": assumed,
+            "earliest_without_known_gaps": next(
+                (scenario["closure"] for scenario in scenarios if scenario["affected"] == 0),
+                None,
+            ),
+            "scenarios": scenarios,
+        }
     return {
+        "kind": "hypothetical",
         "existing_closure": INITIAL_CLOSURE.isoformat(),
-        "alternative": dict(DEMO_ALTERNATIVE.json(), student_id="C"),
-        "steps": [
-            {"scenario": simulate(students(confirmed), closure), "alternative_confirmed": confirmed}
-            for closure, confirmed in (
-                (PROPOSED_CLOSURE, False),
-                (COMPARISON_CLOSURE, False),
-                (COMPARISON_CLOSURE, True),
-            )
-        ],
+        "proposed_closure": PROPOSED_CLOSURE.isoformat(),
+        "limits": {"earliest": EARLIEST_CLOSURE.isoformat(), "latest": LATEST_CLOSURE.isoformat()},
+        "alternative": dict(DEMO_ALTERNATIVE.json(), student_id="C", place=DEMO_ALTERNATIVE_PLACE),
+        "variants": variants,
     }
 
 
@@ -220,8 +243,8 @@ def dispatch(
 ) -> tuple[int, dict]:
     try:
         if method == "GET" and path == "/api/simulation":
-            if query.get("view") == "replay":
-                return 200, demo_replay()
+            if query.get("view") == "explore":
+                return 200, demo_explore()
             return 200, dashboard(store, query, include_notices=not public)
         if method == "GET" and path == "/api/updates" and not public:
             state = store.read()

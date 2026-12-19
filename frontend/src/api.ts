@@ -27,18 +27,28 @@ export type Dashboard = Versions & {
   proposed: Scenario
   comparison: Scenario
   limits: { earliest: string; latest: string }
-  alternative: DateRange & { student_id: string; confirmed: boolean }
+  alternative: DateRange & { student_id: string; place: string; confirmed: boolean }
   notices: Notice[]
 }
 export type Review = { token: string; notices: Notice[] }
-export type Replay = {
+export type Variant = 'pending' | 'assumed_confirmed'
+export type Explore = {
+  kind: 'hypothetical'
   existing_closure: string
-  alternative: DateRange & { student_id: string }
-  steps: { scenario: Scenario; alternative_confirmed: boolean }[]
+  proposed_closure: string
+  limits: { earliest: string; latest: string }
+  alternative: DateRange & { student_id: string; place: string }
+  variants: Record<Variant, {
+    alternative_assumed_confirmed: boolean
+    earliest_without_known_gaps: string | null
+    scenarios: Scenario[]
+  }>
 }
 
 const base = (import.meta.env.VITE_API_BASE || '/api').replace(/\/$/, '')
 export const readOnly = Boolean(import.meta.env.VITE_API_BASE)
+// The hosted build reads AWS directly; the loopback operator on port 8766 signs requests to AWS.
+export const liveSource = readOnly || window.location.port === '8766' ? 'AWS' : 'local demo server'
 
 export async function api<T>(path: string, data?: object): Promise<T> {
   const response = await fetch(base + path, data && {

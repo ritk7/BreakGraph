@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  Activity, AlertCircle, ArrowRight, Bell, CalendarDays, Check,
-  CircleHelp, GitCompareArrows, Moon, Play, ShieldCheck, Users,
+  Activity, AlertCircle, ArrowRight, Bell, Check, CircleHelp, Cloud, FlaskConical, Moon, ShieldCheck, Users,
 } from 'lucide-react'
-import { api, readOnly } from './api'
-import type { Dashboard, DateRange, Replay, Review, StudentImpact, Updates } from './api'
+import { api, liveSource, readOnly } from './api'
+import type { Dashboard, DateRange, Explore, Review, Scenario, StudentImpact, Updates, Variant } from './api'
 import '@fontsource-variable/inter'
 import './style.css'
 
@@ -13,6 +12,8 @@ const formatDate = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric
 const day = (iso: string) => formatDate.format(new Date(iso))
 const dateRange = (range: DateRange) => `${day(range.start)}–${day(range.end)}`
 const nightText = (count: number) => `${count} ${count === 1 ? 'night' : 'nights'}`
+const studentText = (count: number) => `${count} ${count === 1 ? 'student' : 'students'}`
+const planText = (count: number) => `${count} incomplete ${count === 1 ? 'plan' : 'plans'}`
 const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : 'The request failed.'
 const optionsBetween = (start: string, end: string) => {
   const cursor = new Date(start)
@@ -24,10 +25,24 @@ const optionsBetween = (start: string, end: string) => {
   return days
 }
 
+function headline(scenario: Scenario) {
+  const closure = day(scenario.closure)
+  if (!scenario.affected) {
+    return scenario.unknown
+      ? `A ${closure} closure leaves no known gaps, but ${studentText(scenario.unknown)} ${scenario.unknown === 1 ? 'has' : 'have'} not submitted dates.`
+      : `A ${closure} closure leaves no known accommodation gaps.`
+  }
+  return `A ${closure} closure leaves ${studentText(scenario.affected)} with ${nightText(scenario.nights)} and no confirmed place to stay.`
+}
+
 function Status({ row }: { row: StudentImpact }) {
-  if (row.status === 'unknown') return <span className="status unknown"><CircleHelp size={14} /> Unresolved</span>
+  if (row.status === 'unknown') return <span className="status unknown"><CircleHelp size={14} /> Dates missing</span>
   if (row.status === 'covered') return <span className="status covered"><Check size={14} /> Covered</span>
   return <span className="status affected"><AlertCircle size={14} /> {nightText(row.nights ?? 0)} uncovered</span>
+}
+
+function departure(row: StudentImpact) {
+  return row.required ? `Departs ${day(row.required.end)}` : 'Departure date not submitted'
 }
 
 function Timeline({ rows, roster, closure, selected, onSelect }: {
@@ -45,12 +60,12 @@ function Timeline({ rows, roster, closure, selected, onSelect }: {
           <span className="sr-only">{day(night)}{night === closure ? ', first closed night' : ''}</span>
           <span aria-hidden="true"><span className="night-month">{day(night).split(' ')[0]} </span>{Number(night.slice(-2))}</span>
         </th>)}
-        <th scope="col" className="plan-column">Plan status</th></tr></thead>
+        <th scope="col" className="plan-column">Outcome</th></tr></thead>
       <tbody>{rows.map(row => <tr key={row.id} className={row.id === selected ? 'selected-row' : ''}>
         <th scope="row">
           <button className="student-row" aria-pressed={row.id === selected} onClick={() => onSelect(row.id)}>Student {row.id}</button>
-          <small className="row-hostel">{row.hostel}</small>
-          <small className="row-mobile-status">{row.status === 'unknown' ? 'Unresolved' : row.status === 'covered' ? 'Covered' : `${row.nights} uncovered`}</small>
+          <small className="row-hostel">{row.hostel} · {departure(row)}</small>
+          <small className="row-mobile-status">{row.status === 'unknown' ? 'Dates missing' : row.status === 'covered' ? 'Covered' : `${row.nights} uncovered`}</small>
         </th>
         {nights.map(night => {
           const within = (range: DateRange) => range.start <= night && night < range.end
@@ -65,7 +80,8 @@ function Timeline({ rows, roster, closure, selected, onSelect }: {
           const style = label === 'Outside required stay' ? 'none'
             : label === 'Uncovered' ? 'gap' : label === 'Unknown' ? 'uncertain' : kind
           return <td className={night === closure ? 'closure' : ''} key={night}>
-            <span className={`night ${style}`} title={label}>
+            {/* Keyed by state so only cells whose coverage changes replay the transition. */}
+            <span key={style} className={`night ${style}`} title={label}>
               <span className="sr-only">{label}</span>
               <span aria-hidden="true">{gap ? '!' : !row.required ? '?' : label === 'Outside required stay' ? '·' : label[0]}</span>
             </span>
@@ -77,8 +93,66 @@ function Timeline({ rows, roster, closure, selected, onSelect }: {
   </div>
 }
 
+const CHART = { width: 640, height: 250, left: 40, right: 16, top: 48, bottom: 40, inset: 36 }
+
+function BreakCurve({ explore, variant, closure, onSelect }: {
+  explore: Explore; variant: Variant; closure: string; onSelect: (closure: string) => void
+}) {
+  const closures = explore.variants.pending.scenarios.map(scenario => scenario.closure)
+  const peak = Math.max(...Object.values(explore.variants).flatMap(entry => entry.scenarios.map(item => item.nights)))
+  const top = Math.max(8, Math.ceil(peak / 2) * 2)
+  const plotWidth = CHART.width - CHART.left - CHART.right
+  const plotHeight = CHART.height - CHART.top - CHART.bottom
+  const step = closures.length > 1 ? (plotWidth - 2 * CHART.inset) / (closures.length - 1) : 0
+  const x = (index: number) => CHART.left + CHART.inset + index * step
+  const y = (nights: number) => CHART.top + plotHeight * (1 - nights / top)
+  const ticks = [0, top / 2, top]
+  const active = explore.variants[variant]
+  const selectedIndex = closures.indexOf(closure)
+  const earliest = active.earliest_without_known_gaps
+  const existingIndex = closures.indexOf(explore.existing_closure)
+  const line = (scenarios: Scenario[]) => scenarios.map((item, index) => `${index ? 'L' : 'M'}${x(index)},${y(item.nights)}`).join(' ')
+  const area = (scenarios: Scenario[]) => `${line(scenarios)} L${x(scenarios.length - 1)},${y(0)} L${x(0)},${y(0)} Z`
+  const summary = active.scenarios.map(item => `${day(item.closure)} ${nightText(item.nights)}`).join(', ')
+  return <svg className="curve" viewBox={`0 0 ${CHART.width} ${CHART.height}`} role="img"
+    aria-label={`Uncovered nights by closure date, ${variant === 'pending' ? 'with the guesthouse stay pending' : 'assuming the guesthouse stay is confirmed'}: ${summary}.`}>
+    {ticks.map(tick => <g key={tick} aria-hidden="true">
+      <line className="curve-grid" x1={CHART.left} x2={CHART.width - CHART.right} y1={y(tick)} y2={y(tick)} />
+      <text className="curve-tick" x={CHART.left - 10} y={y(tick) + 4} textAnchor="end">{tick}</text>
+    </g>)}
+    <text className="curve-axis" x={CHART.left} y={16}>Uncovered nights across the fictional roster</text>
+    {earliest && closures.includes(earliest) && <g className="curve-safe" aria-hidden="true">
+      <rect x={x(closures.indexOf(earliest)) - step / 2} y={CHART.top - 22}
+        width={CHART.width - CHART.right - x(closures.indexOf(earliest)) + step / 2} height={y(0) - CHART.top + 22} rx={8} />
+      <text x={x(closures.indexOf(earliest)) - step / 2 + 8} y={CHART.top - 8}>No known gaps</text>
+    </g>}
+    {selectedIndex >= 0 && <line className="curve-selected" style={{ transform: `translateX(${x(selectedIndex)}px)` }}
+      x1={0} x2={0} y1={CHART.top - 6} y2={y(0)} />}
+    {(['pending', 'assumed_confirmed'] as Variant[]).map(name => {
+      const scenarios = explore.variants[name].scenarios
+      const on = name === variant
+      return <g key={name} className={`curve-series ${name} ${on ? 'active' : 'muted'}`} aria-hidden="true">
+        <path className="curve-area" d={area(scenarios)} />
+        <path className="curve-line" d={line(scenarios)} />
+        {scenarios.map((item, index) => <g key={item.closure} className="curve-point" onClick={() => onSelect(item.closure)}>
+          <circle cx={x(index)} cy={y(item.nights)} r={on ? (index === selectedIndex ? 8 : 6) : 4} />
+          {on && <text x={x(index)} y={y(item.nights) - 13} textAnchor="middle">{item.nights}</text>}
+          <rect className="curve-hit" x={x(index) - 22} y={CHART.top - 10} width={44} height={plotHeight + 20} />
+        </g>)}
+      </g>
+    })}
+    {closures.map((item, index) => <text key={item} aria-hidden="true" className={`curve-date ${index === selectedIndex ? 'on' : ''}`}
+      x={x(index)} y={CHART.height - 16} textAnchor="middle">{day(item)}</text>)}
+    {existingIndex >= 0 && <text aria-hidden="true" className="curve-existing" x={x(existingIndex)} y={CHART.height - 2} textAnchor="middle">existing</text>}
+  </svg>
+}
+
 function App() {
   const [data, setData] = useState<Dashboard>()
+  const [explore, setExplore] = useState<Explore>()
+  const [exploreError, setExploreError] = useState('')
+  const [variant, setVariant] = useState<Variant>('pending')
+  const [closure, setClosure] = useState('')
   const [selected, setSelected] = useState('C')
   const [allRows, setAllRows] = useState(false)
   const [error, setError] = useState('')
@@ -92,8 +166,6 @@ function App() {
   const [updatesError, setUpdatesError] = useState('')
   const [updatesRefresh, setUpdatesRefresh] = useState(0)
   const [approved, setApproved] = useState(false)
-  const [replay, setReplay] = useState<Replay>()
-  const [replayStep, setReplayStep] = useState<number>()
 
   const refresh = useCallback(async (dates?: { proposed: string; comparison: string }) => {
     const query = dates ? `?${new URLSearchParams(dates)}` : ''
@@ -106,9 +178,26 @@ function App() {
     }
   }, [])
 
+  const loadExplore = useCallback(async () => {
+    try {
+      const next = await api<Explore>('/simulation?view=explore')
+      if (next.kind !== 'hypothetical' || !next.variants?.pending?.scenarios.length) {
+        throw new Error('The explorer is unavailable on this API version.')
+      }
+      setExplore(next)
+      setClosure(current => current || next.proposed_closure)
+      setExploreError('')
+    } catch (cause) {
+      setExploreError(errorMessage(cause))
+    }
+  }, [])
+
   useEffect(() => {
-    void refresh().catch(cause => setError(errorMessage(cause))).finally(() => setBusy(false))
-  }, [refresh])
+    void Promise.all([
+      refresh().catch(cause => setError(errorMessage(cause))),
+      loadExplore(),
+    ]).finally(() => setBusy(false))
+  }, [refresh, loadExplore])
 
   useEffect(() => {
     if (!noticeView) return
@@ -168,14 +257,7 @@ function App() {
   }
 
   const dates = data && { proposed: data.proposed.closure, comparison: data.comparison.closure }
-  const replaying = replay !== undefined && replayStep !== undefined
-  const step = replaying ? replay.steps[replayStep] : undefined
-  const scenario = step?.scenario ?? data?.proposed
-  const alternative = step && replay
-    ? { ...replay.alternative, confirmed: step.alternative_confirmed }
-    : data?.alternative
-  const existingClosure = replaying ? replay.existing_closure : data?.baseline.closure
-  const canWrite = !replaying && !readOnly && !busy && !simulationStale
+  const canWrite = !readOnly && !busy && !simulationStale
   const noticeCount = updates && updates.policy_version === data?.policy_version
     && updates.itinerary_version === data.itinerary_version ? updates.delivery.delivered : data?.notices.length
   const request = data && {
@@ -183,20 +265,16 @@ function App() {
     itinerary_version: data.itinerary_version,
     closure: data.proposed.closure,
   }
+
+  const scenarios = explore?.variants[variant].scenarios
+  const scenario = scenarios?.find(item => item.closure === closure) ?? scenarios?.[0]
+  const existing = scenarios?.find(item => item.closure === explore?.existing_closure)
+  const pendingSafe = explore?.variants.pending.earliest_without_known_gaps
+  const assumedSafe = explore?.variants.assumed_confirmed.earliest_without_known_gaps
+  const assumed = variant === 'assumed_confirmed'
   const row = scenario?.rows.find(student => student.id === selected)
   const visibleRows = scenario?.rows.filter(student =>
     allRows || student.status !== 'covered' || student.id === selected) ?? []
-
-  function startReplay() {
-    return act(async () => {
-      const next = replay ?? await api<Replay>('/simulation?view=replay')
-      if (!next.steps?.length) throw new Error('The replay is unavailable on this API version.')
-      setReplay(next)
-      setSelected(next.alternative.student_id)
-      setAllRows(false)
-      setReplayStep(0)
-    })
-  }
 
   return <>
     <header className="topbar">
@@ -204,7 +282,7 @@ function App() {
         <a className="brand" href="./"><span className="brand-mark"><Activity size={21} /></span>BreakGraph</a>
         <div className="nav-right">
           <span className="demo-label">Fictional demo data</span>
-          {data && !replaying && !readOnly && <button className="nav-button" onClick={() => {
+          {data && !readOnly && <button className="nav-button" onClick={() => {
             setUpdates(undefined)
             setUpdatesError('')
             setNoticeStudent('')
@@ -217,112 +295,128 @@ function App() {
     </header>
     <main className="shell main">
       <div className="page-heading">
-        <div><h1>Winter Housing Simulator</h1><p>See who needs a place to stay before changing hostel closure dates.</p></div>
-        {data && request && <div className="page-actions">
-          <button className="secondary" disabled={busy}
-            onClick={() => replaying ? setReplayStep(undefined) : void startReplay()}>
-            {!replaying && <Play size={16} />} {replaying ? 'Return to simulator' : 'Replay demo'}
-          </button>
-          {!replaying && !readOnly && <button className="primary" disabled={!canWrite || data.proposed.closure === data.baseline.closure}
-            onClick={() => act(async () => { setApproved(false); setReview(await api('/review', request)) }, true)}>
-            Review policy <ArrowRight size={17} />
-          </button>}
-        </div>}
+        <div><h1>Winter Housing Simulator</h1><p>Test a hostel closure date before students lose a place to stay.</p></div>
       </div>
       {error && <p className="message bad" role="alert">{error}</p>}
       {feedback && <p className="message good" role="status">{feedback}</p>}
-      {simulationStale && !replaying && <div className="message bad">
-        {data ? 'Showing the last successful simulation. Refresh before changing a plan or policy.' : 'The simulation is unavailable.'}
-        {' '}<button className="secondary compact" disabled={busy} onClick={() => act(() => refresh(dates))}>Refresh simulation</button>
-      </div>}
-      {!data && busy && <p role="status">Calculating housing coverage…</p>}
-      {data && request && dates && scenario && alternative && existingClosure && <>
-        <section className="card hero" aria-labelledby="timeline-heading">
-          <div className="hero-heading">
-            <div>
-              <h2 id="timeline-heading">Accommodation timeline</h2>
-              <p>Proposed closure begins on {day(scenario.closure)}.</p>
-            </div>
-            <button className="secondary compact" aria-pressed={allRows}
-              onClick={() => setAllRows(!allRows)}>{allRows ? 'Focus on impact' : 'Show all students'}</button>
-          </div>
+      {!explore && !exploreError && busy && <p role="status">Calculating housing coverage…</p>}
 
-          {replaying ? <>
-            <p className="replay-context">Fictional replay · existing closure {day(existingClosure)} · read-only</p>
-            <div className="replay-steps" role="group" aria-label="Uncovered nights by replay step">
-              {replay.steps.map(({ scenario: outcome, alternative_confirmed: confirmed }, index) =>
-                <button key={`${outcome.closure}-${confirmed}`} className="replay-step" aria-pressed={replayStep === index}
-                  onClick={() => setReplayStep(index)}>
-                  <span>{day(outcome.closure)}{confirmed ? ' + stay' : ' closure'}</span>
-                  <strong>{outcome.nights}</strong>
-                  <span>Uncovered nights</span>
-                </button>
-              )}
-            </div>
-          </> : <div className="dates" aria-label="Closure dates">
-            <div className="date-field"><CalendarDays size={18} /><div><span>Existing closure</span><strong>{day(existingClosure)}</strong></div></div>
-            <div className="date-field"><CalendarDays size={18} /><label>Proposed closure
-              <select disabled={busy} value={dates.proposed} onChange={event => {
-                const proposed = event.target.value
-                void act(() => refresh({ ...dates, proposed }))
-              }}>
-                {optionsBetween(data.limits.earliest, data.limits.latest).map(value => <option value={value} key={value}>{day(value)}</option>)}
-              </select>
-            </label></div>
-            <div className="date-field date-window"><ShieldCheck size={18} /><div><span>Operating window</span><strong>{day(data.limits.earliest)}–{day(data.limits.latest)}</strong></div></div>
-          </div>}
+      {exploreError && <p className="message bad" role="alert">What-if explorer unavailable. {exploreError}
+        {' '}<button className="secondary compact" onClick={() => void loadExplore()}>Retry</button></p>}
 
-          <div className="stats" aria-label="Proposed impact" aria-live="polite">
-            <div className="stat"><Users size={17} /><div><h3>Affected students</h3><strong>{scenario.affected}</strong></div></div>
-            <div className="stat"><Moon size={17} /><div><h3>Uncovered nights</h3><strong>{scenario.nights}</strong></div></div>
-            <div className={scenario.unknown ? 'stat unresolved' : 'stat'}><CircleHelp size={17} />
-              <div><h3>Incomplete plans</h3><strong>{scenario.unknown}</strong><p>{scenario.unknown ? 'Unresolved' : 'All dates supplied'}</p></div>
+      {explore && scenario && existing && <section className="card hero" aria-labelledby="explorer-heading">
+        <p className="eyebrow"><FlaskConical size={15} /> What-if explorer · fictional roster · nothing is saved</p>
+        <h2 id="explorer-heading" className="headline" aria-live="polite">{headline(scenario)}</h2>
+        <p className="subline">
+          Earliest closure with no known gaps: <strong>{pendingSafe ? day(pendingSafe) : 'none in window'}</strong> while
+          Student {explore.alternative.student_id}’s guesthouse stay is pending, or <strong>{assumedSafe ? day(assumedSafe) : 'none in window'}</strong> if
+          it is confirmed. {scenario.unknown > 0 && <>{planText(scenario.unknown)} still {scenario.unknown === 1 ? 'needs' : 'need'} follow-up.</>}
+        </p>
+
+        <div className="hero-grid">
+          <div className="curve-card">
+            <BreakCurve explore={explore} variant={variant} closure={scenario.closure} onSelect={setClosure} />
+            <div className="closure-picker" role="group" aria-label="Closure date">
+              {scenarios!.map(item => <button key={item.closure} aria-pressed={item.closure === scenario.closure}
+                onClick={() => setClosure(item.closure)}>
+                <span>{day(item.closure)}{item.closure === explore.existing_closure ? ' · existing' : ''}</span>
+                <strong>{item.nights}</strong>
+                <span className="sr-only">uncovered {item.nights === 1 ? 'night' : 'nights'}</span>
+              </button>)}
             </div>
           </div>
-          <Timeline rows={visibleRows} roster={scenario.rows} closure={scenario.closure} selected={selected} onSelect={setSelected} />
-          <div className="timeline-caption">
-            <div className="legend" aria-label="Timeline key"><span className="hostel">H Hostel</span><span className="alternative">A Alternative</span><span className="exception">E Exception</span><span className="gap">! Uncovered</span><span className="uncertain">? Unknown</span><span className="none">· Outside stay</span></div>
-            <p>Each column is one night. Departure dates are excluded.</p>
-          </div>
-        </section>
-
-        <div className={replaying ? 'details' : 'details detail-grid'}>
-          {row && <section className="card panel student-detail" aria-labelledby="student-heading">
-            <div className="panel-heading">
-              <div>
-                <h2 id="student-heading">Student {row.id}</h2>
-                <p>{row.required ? `${row.hostel} · Departs ${day(row.required.end)}` : row.hostel}</p>
+          <div className="hero-side">
+            <div className="stats" aria-label="Hypothetical impact" aria-live="polite">
+              <div className={scenario.affected ? 'stat danger' : 'stat'}><Users size={17} /><div><h3>Affected students</h3><strong>{scenario.affected}</strong><p>{existing.affected} at existing {day(existing.closure)}</p></div></div>
+              <div className={scenario.nights ? 'stat danger' : 'stat safe'}><Moon size={17} /><div><h3>Uncovered nights</h3><strong>{scenario.nights}</strong><p>{existing.nights} at existing {day(existing.closure)}</p></div></div>
+              <div className={scenario.unknown ? 'stat unresolved' : 'stat'}><CircleHelp size={17} /><div><h3>Incomplete plans</h3><strong>{scenario.unknown}</strong><p>{scenario.unknown ? 'Never counted as safe' : 'All dates supplied'}</p></div></div>
+            </div>
+            <div className="hypothesis" role="group" aria-labelledby="hypothesis-label">
+              <p id="hypothesis-label"><strong>Hypothesis:</strong> Student {explore.alternative.student_id} stays at {explore.alternative.place}, {dateRange(explore.alternative)}</p>
+              <div className="toggle">
+                <button aria-pressed={!assumed} onClick={() => setVariant('pending')}>Stay pending</button>
+                <button aria-pressed={assumed} onClick={() => setVariant('assumed_confirmed')}>Assume confirmed</button>
               </div>
-              <Status row={row} />
+              <p className="hint">This only changes the what-if. It never confirms the stay or changes the live policy.</p>
             </div>
-            <p className="reason">{row.reason}</p>
-            {row.gaps.length > 0 && <p className="reason">Uncovered ranges (end date excluded) {row.gaps.map(dateRange).join(', ')}.</p>}
-            {row.id === alternative.student_id && <div className="alternative-box">
-              <p><strong>{alternative.confirmed ? 'Alternative confirmed' : 'Pending alternative'}</strong><br />{dateRange(alternative)} at Cedar Guesthouse</p>
-              {!replaying && !alternative.confirmed && !readOnly && <button className="secondary compact" disabled={!canWrite}
-                onClick={() => change('/confirm-alternative', request, 'Student C’s alternative stay was confirmed.')}>
-                Confirm alternative <Check size={15} /></button>}
-            </div>}
-          </section>}
-          {!replaying && <section className="card panel">
-            <div className="section-title"><GitCompareArrows size={18} /><h2>Compare a closure</h2></div>
-            <label className="comparison-label">Comparison date
-              <select disabled={busy} value={dates.comparison} onChange={event => {
-                const comparison = event.target.value
-                void act(() => refresh({ ...dates, comparison }))
-              }}>
-                {optionsBetween(data.limits.earliest, data.limits.latest).map(value => <option value={value} key={value}>{day(value)}</option>)}
-              </select>
-            </label>
-            <p className="comparison-result" aria-live="polite"><strong>{data.comparison.affected} affected · {nightText(data.comparison.nights)} uncovered</strong></p>
-            <p className="muted">{data.comparison.unknown} incomplete {data.comparison.unknown === 1 ? 'plan' : 'plans'}</p>
-            <button className="secondary full" disabled={busy || data.proposed.closure === data.comparison.closure}
-              onClick={() => act(() => refresh({ ...dates, proposed: dates.comparison }))}>Use comparison date <ArrowRight size={16} /></button>
-          </section>}
+            <div className="legend curve-legend" aria-hidden="true">
+              <span className="key pending">Stay pending</span>
+              <span className="key assumed">Stay assumed confirmed</span>
+            </div>
+          </div>
         </div>
-        {!replaying && <footer>Policy v{data.policy_version} <span>·</span> Itinerary v{data.itinerary_version}
-          {readOnly && <><span>·</span> Hosted read-only demo</>}</footer>}
-      </>}
+
+        <div className="hero-heading">
+          <div>
+            <h3 className="timeline-title">Who loses a bed, night by night</h3>
+            <p>Closure begins {day(scenario.closure)}. {assumed ? 'Assumes the guesthouse stay is confirmed.' : 'Guesthouse stay still pending.'}</p>
+          </div>
+          <button className="secondary compact" aria-pressed={allRows}
+            onClick={() => setAllRows(!allRows)}>{allRows ? 'Focus on impact' : 'Show all students'}</button>
+        </div>
+        <Timeline rows={visibleRows} roster={scenario.rows} closure={scenario.closure} selected={selected} onSelect={setSelected} />
+        <div className="timeline-caption">
+          <div className="legend" aria-label="Timeline key"><span className="hostel">H Hostel</span><span className="alternative">A Alternative</span><span className="exception">E Exception</span><span className="gap">! Uncovered</span><span className="uncertain">? Unknown</span><span className="none">· Outside stay</span></div>
+          <p>Each column is one night. Departure dates are excluded.</p>
+        </div>
+      </section>}
+
+      {(explore || data) && <div className="details detail-grid">
+        {row && explore && <section className="card panel student-detail" aria-labelledby="student-heading">
+          <div className="panel-heading">
+            <div>
+              <h2 id="student-heading">Student {row.id}</h2>
+              <p>{row.hostel} · {departure(row)}</p>
+            </div>
+            <Status row={row} />
+          </div>
+          <p className="reason">{row.status === 'unknown'
+            ? 'Required stay dates are missing, so BreakGraph cannot call this student safe.'
+            : row.status === 'covered'
+              ? `Every night until ${day(row.required!.end)} has confirmed coverage in this what-if.`
+              : `Needs a bed until ${day(row.required!.end)}. The hostel closes ${day(scenario!.closure)}, leaving ${nightText(row.nights ?? 0)} with no confirmed place to stay.`}</p>
+          {row.gaps.length > 0 && <p className="reason">Uncovered ranges (end date excluded): {row.gaps.map(dateRange).join(', ')}.</p>}
+          {row.id === explore.alternative.student_id && <div className="alternative-box">
+            <dl>
+              <div><dt>What-if</dt><dd>{explore.alternative.place}, {dateRange(explore.alternative)}: {assumed ? 'assumed confirmed' : 'pending'}</dd></div>
+              {data && <div><dt>Live record ({liveSource})</dt><dd>{data.alternative.confirmed ? 'Confirmed' : 'Not confirmed'} · itinerary v{data.itinerary_version}</dd></div>}
+            </dl>
+            {data && !data.alternative.confirmed && !readOnly && <button className="secondary compact" disabled={!canWrite}
+              onClick={() => change('/confirm-alternative', request!, 'Student C’s alternative stay was confirmed.')}>
+              Confirm stay in live record <Check size={15} /></button>}
+          </div>}
+        </section>}
+
+        {data && request && dates && <section className="card panel live-panel" aria-labelledby="live-heading">
+          <div className="section-title"><Cloud size={18} /><h2 id="live-heading">Live policy</h2>
+            <span className="source">{readOnly ? 'Read from AWS' : liveSource === 'AWS' ? 'Signed AWS operator' : 'Local demo server'}</span></div>
+          {simulationStale && <div className="message bad">
+            Showing the last successful simulation. Refresh before changing a plan or policy.
+            {' '}<button className="secondary compact" disabled={busy} onClick={() => act(() => refresh(dates))}>Refresh simulation</button>
+          </div>}
+          <dl className="live-facts">
+            <div><dt>Published closure</dt><dd>{day(data.baseline.closure)}</dd></div>
+            <div><dt>Versions</dt><dd>Policy v{data.policy_version} · Itinerary v{data.itinerary_version}</dd></div>
+            <div><dt>Student {data.alternative.student_id}’s stay</dt><dd>{data.alternative.confirmed ? 'Confirmed' : 'Not confirmed'}</dd></div>
+          </dl>
+          <label className="comparison-label">Proposed closure to publish
+            <select disabled={busy} value={dates.proposed} onChange={event => {
+              const proposed = event.target.value
+              void act(() => refresh({ ...dates, proposed }))
+            }}>
+              {optionsBetween(data.limits.earliest, data.limits.latest).map(value => <option value={value} key={value}>{day(value)}</option>)}
+            </select>
+          </label>
+          <p className="comparison-result" aria-live="polite">Using live records: <strong>{studentText(data.proposed.affected)} · {nightText(data.proposed.nights)} uncovered</strong> · {planText(data.proposed.unknown)}</p>
+          {readOnly
+            ? <p className="hint"><ShieldCheck size={14} /> Read-only. Reviews, confirmations and publishing require the IAM-signed operator.</p>
+            : <button className="primary full" disabled={!canWrite || data.proposed.closure === data.baseline.closure}
+              onClick={() => act(async () => { setApproved(false); setReview(await api('/review', request)) }, true)}>
+              Review policy <ArrowRight size={17} />
+            </button>}
+        </section>}
+      </div>}
+
       {review && request && <Dialog title="Review policy" onClose={() => setReview(undefined)} busy={busy}>
         <p>Publish the {day(request.closure)} closure and create {review.notices.length} targeted in-app {review.notices.length === 1 ? 'update' : 'updates'}.</p>
         <ul className="notice-list">{review.notices.map(notice => <li key={notice.id}><strong>Student {notice.student_id}</strong><p>{notice.message}</p></li>)}</ul>
@@ -368,8 +462,8 @@ function App() {
 function StudentInbox({ student, updates }: { student: string; updates: Updates }) {
   const notices = updates.notices.filter(notice => notice.student_id === student)
   const pending = updates.delivery.status === 'pending' || updates.delivery.status === 'partial'
-  return <section className="notice-list" aria-label={`Student ${student} inbox`}>
-    <p className="font-semibold">Student {student} · Inbox</p>
+  return <section className="phone" aria-label={`Student ${student} inbox`}>
+    <p className="phone-title">Student {student} · Housing inbox</p>
     {notices.length > 0
       ? <ul className="notice-list">{notices.map(notice =>
         <li key={notice.id}><strong>Housing update</strong><p>{notice.message}</p></li>)}</ul>

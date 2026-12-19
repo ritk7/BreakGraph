@@ -1,9 +1,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import date
 from threading import Barrier
 
 import pytest
-from breakgraph.service import MemoryStore, StaleVersion, deliver, dispatch
+from breakgraph.engine import simulate
+from breakgraph.fixture import students
+from breakgraph.service import MemoryStore, StaleVersion, State, deliver, dispatch
 
 DRAFT = {"closure": "2026-12-22", "policy_version": 1, "itinerary_version": 1}
 
@@ -207,27 +210,69 @@ def test_legacy_receipt_is_served_with_current_content():
     assert result["delivery"] == {"status": "partial", "delivered": 1, "expected": 4}
 
 
-def test_replay_is_repeatable_and_does_not_read_or_update_live_state():
+def test_explorer_is_hypothetical_repeatable_and_never_touches_live_state():
     class UntouchedStore:
         def __getattr__(self, name):
-            raise AssertionError(f"Replay must not access the store via {name}")
+            raise AssertionError(f"The explorer must not access the store via {name}")
+
+    def summary(variant):
+        return [(row["affected"], row["nights"], row["unknown"]) for row in variant["scenarios"]]
 
     for _ in range(2):
-        status, replay = dispatch(
-            UntouchedStore(), "GET", "/api/simulation", {"view": "replay"}, {}, public=True
+        status, explore = dispatch(
+            UntouchedStore(), "GET", "/api/simulation", {"view": "explore"}, {}, public=True
         )
         assert status == 200
-        assert replay["existing_closure"] == "2026-12-24"
-        assert "notices" not in replay
-        steps = [entry["scenario"] for entry in replay["steps"]]
-        assert [(step["affected"], step["nights"], step["unknown"]) for step in steps] == [
-            (3, 7, 1),
-            (1, 2, 1),
-            (0, 0, 1),
+        assert explore["kind"] == "hypothetical"
+        assert explore["existing_closure"] == "2026-12-24"
+        assert explore["proposed_closure"] == "2026-12-20"
+        assert explore["alternative"] == {
+            "start": "2026-12-22",
+            "end": "2026-12-24",
+            "student_id": "C",
+            "place": "Cedar Guesthouse",
+        }
+        assert "notices" not in explore and "policy_version" not in explore
+        pending = explore["variants"]["pending"]
+        assumed = explore["variants"]["assumed_confirmed"]
+        assert [row["closure"] for row in pending["scenarios"]] == [
+            f"2026-12-{day}" for day in range(20, 25)
         ]
-        assert [
-            next(row["nights"] for row in step["rows"] if row["id"] == "C") for step in steps
-        ] == [4, 2, 0]
-        for step in steps:
-            row = next(row for row in step["rows"] if row["id"] == "F")
-            assert row["status"] == "unknown" and row["nights"] is None
+        assert summary(pending) == [(3, 7, 1), (2, 4, 1), (1, 2, 1), (1, 1, 1), (0, 0, 1)]
+        assert summary(assumed) == [(3, 5, 1), (2, 2, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)]
+        assert pending["earliest_without_known_gaps"] == "2026-12-24"
+        assert assumed["earliest_without_known_gaps"] == "2026-12-22"
+        assert not pending["alternative_assumed_confirmed"]
+        assert assumed["alternative_assumed_confirmed"]
+        student_c = [
+            next(row["nights"] for row in variant["scenarios"][index]["rows"] if row["id"] == "C")
+            for variant, index in ((pending, 0), (pending, 2), (assumed, 2))
+        ]
+        assert student_c == [4, 2, 0]
+        for variant in (pending, assumed):
+            for scenario in variant["scenarios"]:
+                row = next(row for row in scenario["rows"] if row["id"] == "F")
+                assert row["status"] == "unknown" and row["nights"] is None
+
+
+def test_explorer_matches_the_engine_whatever_the_live_state():
+    store = MemoryStore()
+    state = store.read()
+    store.write(
+        state,
+        State(
+            closure="2026-12-22",
+            policy_version=2,
+            itinerary_version=2,
+            alternative_confirmed=True,
+        ),
+    )
+    _, live = dispatch(store, "GET", "/api/simulation", {}, {}, public=True)
+    _, explore = dispatch(store, "GET", "/api/simulation", {"view": "explore"}, {}, public=True)
+    assert live["baseline"]["closure"] == "2026-12-22" and live["proposed"]["nights"] == 5
+    assert explore["existing_closure"] == "2026-12-24"
+    assert explore["variants"]["pending"]["scenarios"][0]["nights"] == 7
+    assert explore["variants"]["pending"]["scenarios"][0] == simulate(
+        students(False), date(2026, 12, 20)
+    )
+    assert store.read().policy_version == 2
