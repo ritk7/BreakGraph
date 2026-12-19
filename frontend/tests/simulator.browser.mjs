@@ -152,3 +152,29 @@ test('the read-only replay updates the timeline and keeps Student F unresolved',
     assert.ok(methods.every(method => method === 'GET'))
   })
 })
+
+test('the student inbox shows only actual receipts for the selected student', async () => {
+  const targets = []
+  const delivered = { id: 'receipt-f', student_id: 'F', message: 'Fictional housing follow-up.' }
+  await withPage((route, url) => {
+    if (url.pathname !== '/api/updates') return ok(route, dashboard)
+    const selected = url.searchParams.get('student_id')
+    targets.push(selected)
+    return ok(route, {
+      policy_version: 2,
+      itinerary_version: 2,
+      delivery: { status: 'delivered', delivered: 1, expected: 1 },
+      notices: selected === 'C' ? [] : [delivered],
+    })
+  }, async page => {
+    await page.getByRole('button', { name: 'Open targeted updates' }).click()
+    const preview = page.getByRole('combobox', { name: /Student inbox preview/ })
+    await preview.selectOption('F')
+    const inbox = page.getByRole('region', { name: 'Student F inbox' })
+    await inbox.getByText(delivered.message).waitFor()
+    await preview.selectOption('C')
+    await page.getByText('No delivered updates for Student C.').waitFor()
+    assert.equal(await page.getByText(delivered.message).count(), 0)
+    assert.ok(targets.includes('F') && targets.includes('C'))
+  })
+})

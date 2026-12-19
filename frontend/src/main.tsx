@@ -87,6 +87,7 @@ function App() {
   const [simulationStale, setSimulationStale] = useState(false)
   const [review, setReview] = useState<Review>()
   const [noticeView, setNoticeView] = useState(false)
+  const [noticeStudent, setNoticeStudent] = useState('')
   const [updates, setUpdates] = useState<Updates>()
   const [updatesError, setUpdatesError] = useState('')
   const [updatesRefresh, setUpdatesRefresh] = useState(0)
@@ -115,7 +116,8 @@ function App() {
     let timer: ReturnType<typeof setTimeout> | undefined
     async function fetchUpdates() {
       try {
-        const next = await api<Updates>('/updates')
+        const query = noticeStudent ? `?${new URLSearchParams({ student_id: noticeStudent })}` : ''
+        const next = await api<Updates>(`/updates${query}`)
         if (!active) return
         setUpdates(next)
         setUpdatesError('')
@@ -131,7 +133,7 @@ function App() {
     }
     void fetchUpdates()
     return () => { active = false; clearTimeout(timer) }
-  }, [noticeView, updatesRefresh])
+  }, [noticeView, noticeStudent, updatesRefresh])
 
   async function act(work: () => Promise<void>, checkLatestOnFailure = false) {
     setBusy(true)
@@ -175,7 +177,7 @@ function App() {
   const existingClosure = replaying ? replay.existing_closure : data?.baseline.closure
   const canWrite = !replaying && !readOnly && !busy && !simulationStale
   const noticeCount = updates && updates.policy_version === data?.policy_version
-    && updates.itinerary_version === data.itinerary_version ? updates.notices.length : data?.notices.length
+    && updates.itinerary_version === data.itinerary_version ? updates.delivery.delivered : data?.notices.length
   const request = data && {
     policy_version: data.policy_version,
     itinerary_version: data.itinerary_version,
@@ -205,6 +207,7 @@ function App() {
           {data && !replaying && !readOnly && <button className="nav-button" onClick={() => {
             setUpdates(undefined)
             setUpdatesError('')
+            setNoticeStudent('')
             setNoticeView(true)
           }} aria-label="Open targeted updates">
             <Bell size={17} /> <span>Updates</span> {!simulationStale && <span className="count" title="Delivered updates">{noticeCount}</span>}
@@ -330,14 +333,27 @@ function App() {
         }}>Publish policy <ArrowRight size={17} /></button>
       </Dialog>}
       {noticeView && <Dialog title="Targeted updates" onClose={() => setNoticeView(false)}>
+        <label className="comparison-label">Student inbox preview
+          <select value={noticeStudent} onChange={event => {
+            setUpdates(undefined)
+            setUpdatesError('')
+            setNoticeStudent(event.target.value)
+          }}>
+            <option value="">All delivered updates</option>
+            {data?.proposed.rows.map(student =>
+              <option value={student.id} key={student.id}>Student {student.id}</option>)}
+          </select>
+        </label>
         {updatesError && <p className="message bad" role="alert">Delivery status is unavailable. {updatesError}</p>}
         {!updates && !updatesError && <p role="status">Checking delivery status…</p>}
         {updates && <>
           <p className="muted">Policy v{updates.policy_version} · Itinerary v{updates.itinerary_version}</p>
-          <p role="status">{updates.delivery.status === 'none' ? 'No targeted updates for this version.'
+          {noticeStudent ? <StudentInbox student={noticeStudent} updates={updates} /> : <>
+            <p role="status">{updates.delivery.status === 'none' ? 'No targeted updates for this version.'
             : updates.delivery.status === 'delivered' ? `Delivered ${updates.delivery.delivered} of ${updates.delivery.expected} updates.`
             : `Delivery pending. ${updates.delivery.delivered} of ${updates.delivery.expected} updates delivered.`}</p>
-          <ul className="notice-list">{updates.notices.map(notice => <li key={notice.id}><strong>Student {notice.student_id}</strong><p>{notice.message}</p></li>)}</ul>
+            <ul className="notice-list">{updates.notices.map(notice => <li key={notice.id}><strong>Student {notice.student_id}</strong><p>{notice.message}</p></li>)}</ul>
+          </>}
         </>}
         <button className="secondary compact" onClick={() => {
           setUpdates(undefined)
@@ -347,6 +363,18 @@ function App() {
       </Dialog>}
     </main>
   </>
+}
+
+function StudentInbox({ student, updates }: { student: string; updates: Updates }) {
+  const notices = updates.notices.filter(notice => notice.student_id === student)
+  const pending = updates.delivery.status === 'pending' || updates.delivery.status === 'partial'
+  return <section className="notice-list" aria-label={`Student ${student} inbox`}>
+    <p className="font-semibold">Student {student} · Inbox</p>
+    {notices.length > 0
+      ? <ul className="notice-list">{notices.map(notice =>
+        <li key={notice.id}><strong>Housing update</strong><p>{notice.message}</p></li>)}</ul>
+      : <p role="status">No delivered updates for Student {student}.{pending && ' Policy delivery is still in progress.'}</p>}
+  </section>
 }
 
 function Dialog({ title, onClose, busy = false, children }: {
