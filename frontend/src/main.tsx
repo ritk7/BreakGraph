@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Activity, AlertCircle, ArrowRight, Bell, CalendarDays, Check,
-  CircleHelp, GitCompareArrows, Moon, ShieldCheck, Users,
+  CircleHelp, GitCompareArrows, Moon, Play, ShieldCheck, Users,
 } from 'lucide-react'
 import { api, readOnly } from './api'
-import type { Dashboard, DateRange, Review, StudentImpact, Updates } from './api'
+import type { Dashboard, DateRange, Replay, Review, StudentImpact, Updates } from './api'
 import '@fontsource-variable/inter'
 import './style.css'
 
@@ -25,23 +25,33 @@ const optionsBetween = (start: string, end: string) => {
 }
 
 function Status({ row }: { row: StudentImpact }) {
-  if (row.status === 'unknown') return <span className="status unknown"><CircleHelp size={14} /> Incomplete</span>
+  if (row.status === 'unknown') return <span className="status unknown"><CircleHelp size={14} /> Unresolved</span>
   if (row.status === 'covered') return <span className="status covered"><Check size={14} /> Covered</span>
   return <span className="status affected"><AlertCircle size={14} /> {nightText(row.nights ?? 0)} uncovered</span>
 }
 
-function Timeline({ rows, closure }: { rows: StudentImpact[]; closure: string }) {
-  const dates = rows.flatMap(row => row.required ? [row.required.start, row.required.end] : []).sort()
+function Timeline({ rows, roster, closure, selected, onSelect }: {
+  rows: StudentImpact[]; roster: StudentImpact[]; closure: string; selected: string
+  onSelect: (id: string) => void
+}) {
+  const dates = roster.flatMap(row => row.required ? [row.required.start, row.required.end] : []).sort()
   const lastDate = dates.at(-1)
   const nights = dates[0] && lastDate ? optionsBetween(dates[0], lastDate).slice(0, -1) : []
   return <div className="timeline-wrap">
     <table className="timeline">
-      <caption className="sr-only">Proposed coverage by night and fictional student</caption>
+      <caption className="sr-only">Accommodation coverage by night and fictional student</caption>
       <thead><tr><th scope="col">Student</th>{nights.map(night =>
-        <th scope="col" className={night === closure ? 'closure' : ''} key={night}>{day(night)}</th>)}
-        <th scope="col">Plan status</th></tr></thead>
-      <tbody>{rows.map(row => <tr key={row.id}>
-        <th scope="row">Student {row.id}<small>{row.hostel}</small></th>
+        <th scope="col" className={night === closure ? 'closure' : ''} key={night}>
+          <span className="sr-only">{day(night)}{night === closure ? ', first closed night' : ''}</span>
+          <span aria-hidden="true"><span className="night-month">{day(night).split(' ')[0]} </span>{Number(night.slice(-2))}</span>
+        </th>)}
+        <th scope="col" className="plan-column">Plan status</th></tr></thead>
+      <tbody>{rows.map(row => <tr key={row.id} className={row.id === selected ? 'selected-row' : ''}>
+        <th scope="row">
+          <button className="student-row" aria-pressed={row.id === selected} onClick={() => onSelect(row.id)}>Student {row.id}</button>
+          <small className="row-hostel">{row.hostel}</small>
+          <small className="row-mobile-status">{row.status === 'unknown' ? 'Unresolved' : row.status === 'covered' ? 'Covered' : `${row.nights} uncovered`}</small>
+        </th>
         {nights.map(night => {
           const within = (range: DateRange) => range.start <= night && night < range.end
           const gap = row.gaps.some(within)
@@ -61,7 +71,7 @@ function Timeline({ rows, closure }: { rows: StudentImpact[]; closure: string })
             </span>
           </td>
         })}
-        <td><Status row={row} /></td>
+        <td className="plan-column"><Status row={row} /></td>
       </tr>)}</tbody>
     </table>
   </div>
@@ -81,6 +91,8 @@ function App() {
   const [updatesError, setUpdatesError] = useState('')
   const [updatesRefresh, setUpdatesRefresh] = useState(0)
   const [approved, setApproved] = useState(false)
+  const [replay, setReplay] = useState<Replay>()
+  const [replayStep, setReplayStep] = useState<number>()
 
   const refresh = useCallback(async (dates?: { proposed: string; comparison: string }) => {
     const query = dates ? `?${new URLSearchParams(dates)}` : ''
@@ -154,7 +166,14 @@ function App() {
   }
 
   const dates = data && { proposed: data.proposed.closure, comparison: data.comparison.closure }
-  const canWrite = !readOnly && !busy && !simulationStale
+  const replaying = replay !== undefined && replayStep !== undefined
+  const step = replaying ? replay.steps[replayStep] : undefined
+  const scenario = step?.scenario ?? data?.proposed
+  const alternative = step && replay
+    ? { ...replay.alternative, confirmed: step.alternative_confirmed }
+    : data?.alternative
+  const existingClosure = replaying ? replay.existing_closure : data?.baseline.closure
+  const canWrite = !replaying && !readOnly && !busy && !simulationStale
   const noticeCount = updates && updates.policy_version === data?.policy_version
     && updates.itinerary_version === data.itinerary_version ? updates.notices.length : data?.notices.length
   const request = data && {
@@ -162,9 +181,20 @@ function App() {
     itinerary_version: data.itinerary_version,
     closure: data.proposed.closure,
   }
-  const row = data?.proposed.rows.find(student => student.id === selected)
-  const visibleRows = data?.proposed.rows.filter(student =>
+  const row = scenario?.rows.find(student => student.id === selected)
+  const visibleRows = scenario?.rows.filter(student =>
     allRows || student.status !== 'covered' || student.id === selected) ?? []
+
+  function startReplay() {
+    return act(async () => {
+      const next = replay ?? await api<Replay>('/simulation?view=replay')
+      if (!next.steps?.length) throw new Error('The replay is unavailable on this API version.')
+      setReplay(next)
+      setSelected(next.alternative.student_id)
+      setAllRows(false)
+      setReplayStep(0)
+    })
+  }
 
   return <>
     <header className="topbar">
@@ -172,7 +202,7 @@ function App() {
         <a className="brand" href="./"><span className="brand-mark"><Activity size={21} /></span>BreakGraph</a>
         <div className="nav-right">
           <span className="demo-label">Fictional demo data</span>
-          {data && !readOnly && <button className="nav-button" onClick={() => {
+          {data && !replaying && !readOnly && <button className="nav-button" onClick={() => {
             setUpdates(undefined)
             setUpdatesError('')
             setNoticeView(true)
@@ -185,84 +215,110 @@ function App() {
     <main className="shell main">
       <div className="page-heading">
         <div><h1>Winter Housing Simulator</h1><p>See who needs a place to stay before changing hostel closure dates.</p></div>
-        {data && request && !readOnly && <button className="primary" disabled={!canWrite || data.proposed.closure === data.baseline.closure}
-          onClick={() => act(async () => { setApproved(false); setReview(await api('/review', request)) }, true)}>
-          Review policy <ArrowRight size={17} />
-        </button>}
+        {data && request && <div className="page-actions">
+          <button className="secondary" disabled={busy}
+            onClick={() => replaying ? setReplayStep(undefined) : void startReplay()}>
+            {!replaying && <Play size={16} />} {replaying ? 'Return to simulator' : 'Replay demo'}
+          </button>
+          {!replaying && !readOnly && <button className="primary" disabled={!canWrite || data.proposed.closure === data.baseline.closure}
+            onClick={() => act(async () => { setApproved(false); setReview(await api('/review', request)) }, true)}>
+            Review policy <ArrowRight size={17} />
+          </button>}
+        </div>}
       </div>
       {error && <p className="message bad" role="alert">{error}</p>}
       {feedback && <p className="message good" role="status">{feedback}</p>}
-      {simulationStale && <div className="message bad">
+      {simulationStale && !replaying && <div className="message bad">
         {data ? 'Showing the last successful simulation. Refresh before changing a plan or policy.' : 'The simulation is unavailable.'}
         {' '}<button className="secondary compact" disabled={busy} onClick={() => act(() => refresh(dates))}>Refresh simulation</button>
       </div>}
       {!data && busy && <p role="status">Calculating housing coverage…</p>}
-      {data && request && dates && <>
-        <section className="card dates" aria-label="Closure dates">
-          <div className="date-field"><CalendarDays size={19} /><div><span>Existing closure</span><strong>{day(data.baseline.closure)}, 2026</strong></div></div>
-          <div className="date-field"><CalendarDays size={19} /><label>Proposed closure
-            <select disabled={busy} value={dates.proposed}
-              onChange={event => {
+      {data && request && dates && scenario && alternative && existingClosure && <>
+        <section className="card hero" aria-labelledby="timeline-heading">
+          <div className="hero-heading">
+            <div>
+              <h2 id="timeline-heading">Accommodation timeline</h2>
+              <p>Proposed closure begins on {day(scenario.closure)}.</p>
+            </div>
+            <button className="secondary compact" aria-pressed={allRows}
+              onClick={() => setAllRows(!allRows)}>{allRows ? 'Focus on impact' : 'Show all students'}</button>
+          </div>
+
+          {replaying ? <>
+            <p className="replay-context">Fictional replay · existing closure {day(existingClosure)} · read-only</p>
+            <div className="replay-steps" role="group" aria-label="Uncovered nights by replay step">
+              {replay.steps.map(({ scenario: outcome, alternative_confirmed: confirmed }, index) =>
+                <button key={`${outcome.closure}-${confirmed}`} className="replay-step" aria-pressed={replayStep === index}
+                  onClick={() => setReplayStep(index)}>
+                  <span>{day(outcome.closure)}{confirmed ? ' + stay' : ' closure'}</span>
+                  <strong>{outcome.nights}</strong>
+                  <span>Uncovered nights</span>
+                </button>
+              )}
+            </div>
+          </> : <div className="dates" aria-label="Closure dates">
+            <div className="date-field"><CalendarDays size={18} /><div><span>Existing closure</span><strong>{day(existingClosure)}</strong></div></div>
+            <div className="date-field"><CalendarDays size={18} /><label>Proposed closure
+              <select disabled={busy} value={dates.proposed} onChange={event => {
                 const proposed = event.target.value
                 void act(() => refresh({ ...dates, proposed }))
               }}>
-              {optionsBetween(data.limits.earliest, data.limits.latest).map(value => <option value={value} key={value}>{day(value)}, 2026</option>)}
-            </select></label></div>
-          <div className="date-field date-window"><ShieldCheck size={20} /><div><span>Confirmed operating window</span><strong>{day(data.limits.earliest)}–{day(data.limits.latest)}</strong></div></div>
-        </section>
-        <section className="stats" aria-label="Proposed impact" aria-live="polite">
-          <div className="card stat"><span className="stat-icon red"><Users size={19} /></span><div><h2>Affected students</h2><strong>{data.proposed.affected}</strong><p>{data.baseline.affected} under existing policy</p></div></div>
-          <div className="card stat"><span className="stat-icon red"><Moon size={19} /></span><div><h2>Uncovered nights</h2><strong>{data.proposed.nights}</strong><p>{data.baseline.nights} under existing policy</p></div></div>
-          <div className="card stat"><span className="stat-icon amber"><CircleHelp size={19} /></span><div><h2>Incomplete plans</h2><strong>{data.proposed.unknown}</strong><p>Still awaiting required stay dates</p></div></div>
+                {optionsBetween(data.limits.earliest, data.limits.latest).map(value => <option value={value} key={value}>{day(value)}</option>)}
+              </select>
+            </label></div>
+            <div className="date-field date-window"><ShieldCheck size={18} /><div><span>Operating window</span><strong>{day(data.limits.earliest)}–{day(data.limits.latest)}</strong></div></div>
+          </div>}
+
+          <div className="stats" aria-label="Proposed impact" aria-live="polite">
+            <div className="stat"><Users size={17} /><div><h3>Affected students</h3><strong>{scenario.affected}</strong></div></div>
+            <div className="stat"><Moon size={17} /><div><h3>Uncovered nights</h3><strong>{scenario.nights}</strong></div></div>
+            <div className={scenario.unknown ? 'stat unresolved' : 'stat'}><CircleHelp size={17} />
+              <div><h3>Incomplete plans</h3><strong>{scenario.unknown}</strong><p>{scenario.unknown ? 'Unresolved' : 'All dates supplied'}</p></div>
+            </div>
+          </div>
+          <Timeline rows={visibleRows} roster={scenario.rows} closure={scenario.closure} selected={selected} onSelect={setSelected} />
+          <div className="timeline-caption">
+            <div className="legend" aria-label="Timeline key"><span className="hostel">H Hostel</span><span className="alternative">A Alternative</span><span className="exception">E Exception</span><span className="gap">! Uncovered</span><span className="uncertain">? Unknown</span><span className="none">· Outside stay</span></div>
+            <p>Each column is one night. Departure dates are excluded.</p>
+          </div>
         </section>
 
-        <div className="detail-grid">
-          <section className="card panel">
-            <div className="panel-heading"><div><h2>Accommodation timeline</h2><p>Proposed closure begins on {day(data.proposed.closure)}.</p></div>
-              <button className="secondary compact" aria-pressed={allRows} onClick={() => setAllRows(!allRows)}>{allRows ? 'Focus on impact' : 'Show all students'}</button>
+        <div className={replaying ? 'details' : 'details detail-grid'}>
+          {row && <section className="card panel student-detail" aria-labelledby="student-heading">
+            <div className="panel-heading">
+              <div>
+                <h2 id="student-heading">Student {row.id}</h2>
+                <p>{row.required ? `${row.hostel} · Departs ${day(row.required.end)}` : row.hostel}</p>
+              </div>
+              <Status row={row} />
             </div>
-            <Timeline rows={visibleRows} closure={data.proposed.closure} />
-            <div className="legend" aria-label="Timeline key"><span className="hostel">H Hostel</span><span className="alternative">A Alternative</span><span className="exception">E Exception</span><span className="gap">! Uncovered</span><span className="uncertain">? Unknown</span><span className="none">· Outside stay</span></div>
-          </section>
-          <div className="side-stack">
-            <section className="card panel">
-              <div className="section-title"><GitCompareArrows size={18} /><h2>Compare a closure</h2></div>
-              <label className="comparison-label">Comparison date
-                <select disabled={busy} value={dates.comparison}
-                  onChange={event => {
-                    const comparison = event.target.value
-                    void act(() => refresh({ ...dates, comparison }))
-                  }}>
-                  {optionsBetween(data.limits.earliest, data.limits.latest).map(value => <option value={value} key={value}>{day(value)}</option>)}
-                </select>
-              </label>
-              <p className="comparison-result" aria-live="polite"><strong>{data.comparison.affected} affected</strong> <span>·</span> <strong>{nightText(data.comparison.nights)} uncovered</strong></p>
-              <p className="muted">{data.comparison.unknown} incomplete {data.comparison.unknown === 1 ? 'plan' : 'plans'}</p>
-              <button className="secondary full" disabled={busy || data.proposed.closure === data.comparison.closure}
-                onClick={() => act(() => refresh({ ...dates, proposed: dates.comparison }))}>Use comparison date <ArrowRight size={16} /></button>
-            </section>
-            {row && <section className="card panel">
-              <div className="section-title"><Users size={18} /><h2>Student detail</h2></div>
-              <label className="comparison-label">Fictional student
-                <select value={selected} onChange={event => setSelected(event.target.value)}>
-                  {data.proposed.rows.map(student => <option key={student.id} value={student.id}>Student {student.id}</option>)}
-                </select>
-              </label>
-              <p className="student-status"><Status row={row} /></p>
-              {row.required && <p className="muted">Required stay {dateRange(row.required)}. Departs {day(row.required.end)}.</p>}
-              <p className="reason">{row.reason}</p>
-              {row.gaps.length > 0 && <p className="reason">Uncovered ranges (end date excluded) {row.gaps.map(dateRange).join(', ')}.</p>}
-              {row.id === data.alternative.student_id && <div className="alternative-box">
-                <p><strong>{data.alternative.confirmed ? 'Alternative confirmed' : 'Pending alternative'}</strong><br />{dateRange(data.alternative)} at Cedar Guesthouse</p>
-                {!data.alternative.confirmed && !readOnly && <button className="secondary full" disabled={!canWrite}
-                  onClick={() => change('/confirm-alternative', request, 'Student C’s alternative stay was confirmed.')}>
-                  Confirm alternative <Check size={15} /></button>}
-              </div>}
-            </section>}
-          </div>
+            <p className="reason">{row.reason}</p>
+            {row.gaps.length > 0 && <p className="reason">Uncovered ranges (end date excluded) {row.gaps.map(dateRange).join(', ')}.</p>}
+            {row.id === alternative.student_id && <div className="alternative-box">
+              <p><strong>{alternative.confirmed ? 'Alternative confirmed' : 'Pending alternative'}</strong><br />{dateRange(alternative)} at Cedar Guesthouse</p>
+              {!replaying && !alternative.confirmed && !readOnly && <button className="secondary compact" disabled={!canWrite}
+                onClick={() => change('/confirm-alternative', request, 'Student C’s alternative stay was confirmed.')}>
+                Confirm alternative <Check size={15} /></button>}
+            </div>}
+          </section>}
+          {!replaying && <section className="card panel">
+            <div className="section-title"><GitCompareArrows size={18} /><h2>Compare a closure</h2></div>
+            <label className="comparison-label">Comparison date
+              <select disabled={busy} value={dates.comparison} onChange={event => {
+                const comparison = event.target.value
+                void act(() => refresh({ ...dates, comparison }))
+              }}>
+                {optionsBetween(data.limits.earliest, data.limits.latest).map(value => <option value={value} key={value}>{day(value)}</option>)}
+              </select>
+            </label>
+            <p className="comparison-result" aria-live="polite"><strong>{data.comparison.affected} affected · {nightText(data.comparison.nights)} uncovered</strong></p>
+            <p className="muted">{data.comparison.unknown} incomplete {data.comparison.unknown === 1 ? 'plan' : 'plans'}</p>
+            <button className="secondary full" disabled={busy || data.proposed.closure === data.comparison.closure}
+              onClick={() => act(() => refresh({ ...dates, proposed: dates.comparison }))}>Use comparison date <ArrowRight size={16} /></button>
+          </section>}
         </div>
-        <footer>Policy v{data.policy_version} <span>·</span> Itinerary v{data.itinerary_version}
-          {readOnly && <><span>·</span> Hosted read-only demo</>}</footer>
+        {!replaying && <footer>Policy v{data.policy_version} <span>·</span> Itinerary v{data.itinerary_version}
+          {readOnly && <><span>·</span> Hosted read-only demo</>}</footer>}
       </>}
       {review && request && <Dialog title="Review policy" onClose={() => setReview(undefined)} busy={busy}>
         <p>Publish the {day(request.closure)} closure and create {review.notices.length} targeted in-app {review.notices.length === 1 ? 'update' : 'updates'}.</p>

@@ -31,6 +31,11 @@ export type Dashboard = Versions & {
   notices: Notice[]
 }
 export type Review = { token: string; notices: Notice[] }
+export type Replay = {
+  existing_closure: string
+  alternative: DateRange & { student_id: string }
+  steps: { scenario: Scenario; alternative_confirmed: boolean }[]
+}
 
 const base = (import.meta.env.VITE_API_BASE || '/api').replace(/\/$/, '')
 export const readOnly = Boolean(import.meta.env.VITE_API_BASE)

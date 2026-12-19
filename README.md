@@ -34,6 +34,8 @@ Open [the simulator](http://127.0.0.1:5173/). Both servers bind to loopback. Res
 
 Select **Use comparison date**, then **Confirm alternative** in Student C’s detail panel. **Review policy** previews messages before release. Check the review box and publish to create an in-app update for Student F, whose required stay dates are still unknown. The **Updates** inbox shows the published message and its fictional recipient.
 
+**Replay demo** runs the shared engine on the same three fictional scenarios. Switch between steps to see the timeline and Student C’s outcome change while Student F remains unresolved. Replay is read-only and independent of the stored policy and itinerary. The [demo guide](DEMO.md) pairs the replay with live AWS evidence.
+
 ## Architecture
 
 Locally, Vite proxies API requests to a Python server with a thread-safe, in-memory store. The closure engine, review checks, and notification rules are shared with the Lambda adapters.

@@ -7,8 +7,8 @@ import { URL } from 'node:url'
 const app = 'http://127.0.0.1:5173'
 const { chromium } = await import(process.env.BREAKGRAPH_PLAYWRIGHT)
 const repository = new URL('../../', import.meta.url)
-const dashboard = JSON.parse(execFileSync(process.env.BREAKGRAPH_PYTHON || 'python3', [
-  '-c', 'import json; from breakgraph.service import dashboard, MemoryStore; print(json.dumps(dashboard(MemoryStore(), {})))',
+const { dashboard, replay } = JSON.parse(execFileSync(process.env.BREAKGRAPH_PYTHON || 'python3', [
+  '-c', 'import json; from breakgraph.service import dashboard, demo_replay, MemoryStore; print(json.dumps({"dashboard": dashboard(MemoryStore(), {}), "replay": demo_replay()}))',
 ], {
   cwd: repository,
   env: { ...process.env, PYTHONPATH: 'backend' },
@@ -116,5 +116,39 @@ test('publish acknowledgement precedes delivery and inbox polling reports stored
     await page.getByText('Delivery pending. 1 of 2 updates delivered.').waitFor()
     await page.getByText('Delivered 2 of 2 updates.').waitFor()
     assert.equal(await page.getByRole('dialog').getByRole('listitem').count(), 2)
+  })
+})
+
+test('the read-only replay updates the timeline and keeps Student F unresolved', async () => {
+  const methods = []
+  await withPage((route, url) => {
+    methods.push(route.request().method())
+    return ok(route, url.searchParams.get('view') === 'replay' ? replay : dashboard)
+  }, async page => {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.getByRole('button', { name: 'Replay demo' }).click()
+    const steps = page.getByRole('group', { name: 'Uncovered nights by replay step' })
+    await steps.waitFor()
+    assert.deepEqual(await steps.locator('strong').allTextContents(), ['7', '2', '0'])
+    const timeline = page.getByRole('table', { name: 'Accommodation coverage by night and fictional student' })
+    const studentC = timeline.getByRole('row').filter({ has: page.getByRole('button', { name: 'Student C' }) })
+    const studentF = timeline.getByRole('row').filter({ has: page.getByRole('button', { name: 'Student F' }) })
+    assert.match(await studentC.textContent(), /4 uncovered/)
+    assert.match(await studentF.textContent(), /Unresolved/)
+    await steps.getByRole('button', { name: /Dec 22 closure/ }).focus()
+    await page.keyboard.press('Enter')
+    assert.match(await studentC.textContent(), /2 uncovered/)
+    await steps.getByRole('button', { name: /Dec 22 \+ stay/ }).click()
+    assert.match(await studentC.textContent(), /Covered/)
+    assert.equal(await studentC.getByText('Alternative', { exact: true }).count(), 2)
+    assert.match(await studentF.textContent(), /Unresolved/)
+    assert.equal(await page.getByRole('button', { name: 'Publish policy' }).count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'Confirm alternative' }).count(), 0)
+    assert.equal(await page.locator('body').evaluate(body => body.scrollWidth), 375)
+    await page.getByRole('button', { name: 'Return to simulator' }).click()
+    assert.equal(await steps.count(), 0)
+    await page.getByRole('button', { name: 'Replay demo' }).click()
+    assert.match(await studentC.textContent(), /4 uncovered/)
+    assert.ok(methods.every(method => method === 'GET'))
   })
 })

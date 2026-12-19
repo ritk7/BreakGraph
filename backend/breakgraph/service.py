@@ -146,6 +146,21 @@ def dashboard(store: Store, query: dict, *, include_notices: bool = True) -> dic
     }
 
 
+def demo_replay() -> dict:
+    return {
+        "existing_closure": INITIAL_CLOSURE.isoformat(),
+        "alternative": dict(DEMO_ALTERNATIVE.json(), student_id="C"),
+        "steps": [
+            {"scenario": simulate(students(confirmed), closure), "alternative_confirmed": confirmed}
+            for closure, confirmed in (
+                (PROPOSED_CLOSURE, False),
+                (COMPARISON_CLOSURE, False),
+                (COMPARISON_CLOSURE, True),
+            )
+        ],
+    }
+
+
 def check_versions(state: State, request: dict) -> None:
     for key, expected in versions(state).items():
         supplied = request.get(key)
@@ -205,6 +220,8 @@ def dispatch(
 ) -> tuple[int, dict]:
     try:
         if method == "GET" and path == "/api/simulation":
+            if query.get("view") == "replay":
+                return 200, demo_replay()
             return 200, dashboard(store, query, include_notices=not public)
         if method == "GET" and path == "/api/updates" and not public:
             state = store.read()

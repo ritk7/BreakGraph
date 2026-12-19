@@ -205,3 +205,29 @@ def test_legacy_receipt_is_served_with_current_content():
     result = read_updates(store, student_id="C")
     assert "2 uncovered nights" in result["notices"][0]["message"]
     assert result["delivery"] == {"status": "partial", "delivered": 1, "expected": 4}
+
+
+def test_replay_is_repeatable_and_does_not_read_or_update_live_state():
+    class UntouchedStore:
+        def __getattr__(self, name):
+            raise AssertionError(f"Replay must not access the store via {name}")
+
+    for _ in range(2):
+        status, replay = dispatch(
+            UntouchedStore(), "GET", "/api/simulation", {"view": "replay"}, {}, public=True
+        )
+        assert status == 200
+        assert replay["existing_closure"] == "2026-12-24"
+        assert "notices" not in replay
+        steps = [entry["scenario"] for entry in replay["steps"]]
+        assert [(step["affected"], step["nights"], step["unknown"]) for step in steps] == [
+            (3, 7, 1),
+            (1, 2, 1),
+            (0, 0, 1),
+        ]
+        assert [
+            next(row["nights"] for row in step["rows"] if row["id"] == "C") for step in steps
+        ] == [4, 2, 0]
+        for step in steps:
+            row = next(row for row in step["rows"] if row["id"] == "F")
+            assert row["status"] == "unknown" and row["nights"] is None

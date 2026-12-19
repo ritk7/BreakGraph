@@ -1,6 +1,6 @@
 # AWS operator workflow
 
-Use the hosted simulator for public, fictional scenarios and an IAM-signed terminal session for review, publication, itinerary confirmation, and inbox reads. The terminal uses the existing `breakgraph` profile in `ap-southeast-2`. Use a temporary role session, such as IAM Identity Center if it is already configured. For that profile, refresh the session with `aws sso login --profile breakgraph`. The browser bundle does not receive AWS credentials. [API Gateway IAM authorization](https://docs.aws.amazon.com/apigateway/latest/developerguide/permissions.html) · [AWS CLI IAM Identity Center profiles](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html)
+Use the hosted simulator for public, fictional scenarios and an IAM-signed terminal session for review, publication, itinerary confirmation, and inbox reads. The terminal uses the existing `breakgraph` profile in `ap-southeast-2`. When its temporary session expires, refresh it with `aws login --profile breakgraph --region ap-southeast-2`. The browser bundle does not receive AWS credentials. [API Gateway IAM authorization](https://docs.aws.amazon.com/apigateway/latest/developerguide/permissions.html) · [AWS CLI login credentials](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html)
 
 The operator only needs `execute-api:Invoke` on these resources. Substitute the approved account and API IDs outside the repository. Creating the stack, reading CloudWatch logs, and inspecting CloudFormation outputs are separate roles or permissions. [API Gateway execution ARN format](https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-control-access-using-iam-policies-to-invoke-api.html)
 
@@ -12,6 +12,8 @@ The operator only needs `execute-api:Invoke` on these resources. Substitute the 
 | GET | `/GET/api/updates` |
 
 ## Rehearse after an approved deployment
+
+For a repeatable demonstration on a stack that has already been exercised, use only the reads `snapshot = call("/simulation", signed=False)` and `inbox = call("/updates?student_id=F")`. Match the policy and itinerary versions in both responses to the notification Lambda’s CloudWatch entry. The existing verified demo stack has policy v2 and itinerary v2. Start the timeline’s **Replay demo** from a local build until the refined release is approved for deployment. That replay uses the shared engine and fictional fixture, so it can be restarted without resetting DynamoDB or delivering more updates.
 
 Use the `FrontendApiBase` output from the approved stack, including `/demo/api`. Start with a fresh fictional stack state for the demonstration sequence. On later runs, use the returned versions and choose a closure different from the active policy.
 
