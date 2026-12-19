@@ -79,9 +79,9 @@ function nightState(row: StudentImpact, night: string) {
  * The break curve and the night-by-night timeline share one horizontal axis: each closure date sits on
  * the boundary before its first closed night, so the selected closure is a single line through both.
  */
-export function BreakChart({ explore, variant, scenario, rows, selected, onClosure, onStudent }: {
+export function BreakChart({ explore, variant, scenario, rows, selected, onClosure, onStudent, readout }: {
   explore: Explore; variant: Variant; scenario: Scenario; rows: StudentImpact[]; selected: string
-  onClosure: (closure: string) => void; onStudent: (id: string) => void
+  onClosure: (closure: string) => void; onStudent: (id: string) => void; readout?: React.ReactNode
 }) {
   const nights = rosterNights(scenario.rows)
   const at = (date: string) => nights.length
@@ -97,8 +97,12 @@ export function BreakChart({ explore, variant, scenario, rows, selected, onClosu
   const safeStart = earliest ? Math.max(0, at(earliest) - column / 2) : 100
   const summary = active.scenarios.map(item => `${day(item.closure)} ${nightText(item.nights)}`).join(', ')
   const cut = at(scenario.closure)
+  // Nights before the first closure date have no curve; the readout uses that space when it is wide enough.
+  const room = active.scenarios.length ? at(active.scenarios[0].closure) / 100 : 0
+  const inset = room >= 0.25
 
-  return <div className="break-chart" style={{ '--cut': `${cut}%` } as CSSProperties}>
+  return <div className={`break-chart ${inset ? 'readout-inset' : ''}`} style={{ '--cut': `${cut}%`, '--room': room } as CSSProperties}>
+    {readout && <div className="readout-slot">{readout}</div>}
     <div className="curve-stage">
       <p className="sr-only">Uncovered nights by closure date, {variant === 'pending' ? 'with the guesthouse stay pending' : 'assuming the guesthouse stay is confirmed'}: {summary}.</p>
       <div className="curve-plot" aria-hidden="true">
@@ -127,7 +131,6 @@ export function BreakChart({ explore, variant, scenario, rows, selected, onClosu
           <span key={item.closure} className={`ghost-dot ${variant === 'pending' ? 'assumed_confirmed' : 'pending'}`}
             style={{ left: `${at(item.closure)}%`, top: `${y(item.nights)}%` }} />)}
       </div>
-      <p className="curve-caption" aria-hidden="true">Uncovered nights across the fictional roster, by closure date</p>
       <span className="closes-label" aria-hidden="true">Hostel closes</span>
       <div className="cut-line" aria-hidden="true" />
       <div className="closure-picker" role="group" aria-label="Closure date">
@@ -192,11 +195,11 @@ export function walkthroughSteps(explore: Explore): Step[] {
   const pendingProposed = explore.variants.pending.scenarios.find(item => item.closure === explore.proposed_closure)
   const target = explore.variants.assumed_confirmed.earliest_without_known_gaps
   if (!pendingProposed || !target || target === explore.proposed_closure) return []
-  const { student_id: student, place } = explore.alternative
+  const { place } = explore.alternative
   return [
     { closure: explore.proposed_closure, variant: 'pending', title: `Close ${day(explore.proposed_closure)}`, detail: 'As proposed' },
-    { closure: target, variant: 'pending', title: `Close ${day(target)}`, detail: `Student ${student}’s stay pending` },
-    { closure: target, variant: 'assumed_confirmed', title: `${place} confirms`, detail: `Student ${student}, ${dateRange(explore.alternative)}` },
+    { closure: target, variant: 'pending', title: `Close ${day(target)}`, detail: 'Stay still pending' },
+    { closure: target, variant: 'assumed_confirmed', title: 'Stay confirmed', detail: `${place}, assumed` },
   ]
 }
 

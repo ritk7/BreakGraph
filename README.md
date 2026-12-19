@@ -67,7 +67,7 @@ The page has two parts.
 
 The earliest closure with no known gaps is Dec 24 while the stay is pending, and Dec 22 once it is confirmed. Student F has not submitted dates, so every scenario counts one incomplete plan rather than calling the student safe.
 
-**Live policy.** This panel shows the stored policy: published closure, policy and itinerary versions, and whether Student C’s stay is actually confirmed. Locally, choose a proposed closure, select **Confirm stay in live record** in Student C’s panel if needed, then **Review policy**. Check the review box and publish to create targeted in-app updates. The **Updates** inbox shows each delivered message in a phone-style preview for the selected fictional student. The [demo guide](DEMO.md) and [AWS operator runbook](AWS-OPERATOR.md) cover the recorded walkthrough and a repeatable live publication.
+**Live policy.** This panel shows the stored policy: published closure, policy and itinerary versions, and whether Student C’s stay is actually confirmed. Locally, choose a proposed closure, select **Confirm stay in live record** in Student C’s panel if needed, then **Review policy**. Check the review box and publish to create targeted in-app updates. The panel then traces the publish through to delivery, using the stored delivery receipts, and shows the first targeted student’s inbox. The **Updates** inbox shows each delivered message in a phone-style preview for the selected fictional student. The [demo guide](DEMO.md) and [AWS operator runbook](AWS-OPERATOR.md) cover the recorded walkthrough and a repeatable live publication.
 
 ## Architecture
 

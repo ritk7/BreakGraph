@@ -49,53 +49,37 @@
   .nav-button > span:first-of-type { @apply hidden sm:inline; }
   .count { @apply min-w-5 rounded-full bg-white/15 px-1 text-center text-xs; }
 
-  .stage-shell { @apply pt-5 pb-10 sm:pt-7 sm:pb-14; }
-  .page-heading { @apply mb-5 flex flex-wrap items-baseline gap-x-4 gap-y-1 sm:mb-6; }
+  .stage-shell { @apply pt-5 pb-10 sm:pt-6 sm:pb-14; }
+  .page-heading { @apply mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 sm:mb-6; }
   h1 { @apply text-base font-bold tracking-tight text-snow sm:text-lg; }
   .page-heading p { @apply text-sm text-frost; }
+  .page-heading .whatif-tag { @apply sm:ml-auto; }
   .stage-status { @apply text-frost; }
 
-  .whatif-tag { @apply mb-4 inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#5b7896] px-2.5 py-1 text-xs font-semibold text-[#cfe0f2]; }
+  .whatif-tag { @apply inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#5b7896] px-2.5 py-1 text-xs font-semibold text-[#cfe0f2]; }
 
-  /* Intro: the readout number and the sentence it belongs to */
-  .stage-grid { @apply grid items-start gap-x-10 gap-y-6 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_24rem]; }
-  .stage-intro { @apply grid items-end gap-x-9 gap-y-4 md:grid-cols-[auto_minmax(0,1fr)]; }
-  .readout { order: -1; @apply grid content-end max-md:grid-cols-[auto_1fr] max-md:items-end max-md:gap-x-4; }
-  .readout strong { @apply max-md:row-span-2 max-md:row-start-1; }
-  .readout h3, .readout p { @apply max-md:col-start-2; }
-  .readout h3 { @apply max-md:self-end; }
-  .readout p { @apply max-md:self-start max-md:pb-2; }
-  .readout h3 { @apply text-sm font-semibold text-frost; }
-  .readout strong {
-    @apply block font-extrabold tabular-nums;
-    font-size: clamp(6.5rem, 15vw, 11.5rem);
-    line-height: .78;
-    letter-spacing: -.06em;
-    margin: .12em 0 .1em -.04em;
-    transition: color .5s ease, text-shadow .5s ease;
-  }
-  .readout.has-gap strong { @apply text-ember; text-shadow: 0 0 60px #dc454566; }
-  .readout.no-gap strong { @apply text-thaw; text-shadow: 0 0 60px #15966b66; }
-  .readout p { @apply text-sm text-frost; }
-  .headline { @apply max-w-[22ch] text-[1.7rem] leading-[1.08] font-bold tracking-[-.025em] text-white sm:text-[2.45rem]; text-wrap: balance; }
-  .subline { @apply mt-3 max-w-[62ch] text-sm leading-relaxed text-frost sm:text-base; }
+  /* One headline, then the facts that qualify it */
+  .headline { @apply max-w-[24ch] text-[1.8rem] leading-[1.04] font-bold tracking-[-.03em] text-white sm:text-[2.7rem] lg:max-w-[30ch] lg:text-[3.1rem]; text-wrap: balance; }
+  .stage-facts { @apply mt-4 flex flex-wrap items-baseline gap-x-8 gap-y-3; }
+  .subline { @apply max-w-[58ch] text-sm leading-relaxed text-frost sm:text-base; }
   .subline strong { @apply font-semibold text-white; }
-  .mini-stats { @apply mt-4 flex flex-wrap gap-x-8 gap-y-2; }
-  .mini { @apply grid grid-cols-[auto_auto] items-baseline gap-x-2; }
-  .mini h3 { @apply col-span-2 text-xs font-medium text-frost; }
-  .mini strong { @apply text-2xl font-bold tabular-nums text-white; }
-  .mini p { @apply text-xs text-frost; }
+  .mini-stats { @apply flex flex-wrap gap-x-6 gap-y-2; }
+  .mini { @apply flex items-baseline gap-2 text-sm; }
+  .mini h3 { @apply font-medium text-frost; }
+  .mini p { @apply text-frost; }
+  .mini strong { @apply text-xl font-bold tabular-nums text-white; }
   .mini.danger strong { @apply text-ember; }
   .mini.safe strong { @apply text-thaw; }
   .mini.unresolved strong, .mini.unresolved h3 { @apply text-amber; }
 
-  /* Controls: the walkthrough and the hypothesis toggle */
-  .controls { @apply grid gap-3; }
-  .walkthrough { @apply flex flex-col gap-2 rounded-xl border border-rule bg-well/60 p-2; }
-  .walkthrough ol { @apply grid gap-1 sm:grid-cols-3 lg:grid-cols-1; }
+  /* The chart card holds everything the story needs: controls, number, curve, timeline */
+  .chart-card { @apply mt-6 overflow-hidden rounded-2xl border border-rule bg-well shadow-[0_30px_80px_-40px_#000c] sm:mt-8; }
+  .chart-toolbar { @apply flex flex-wrap items-stretch gap-3 border-b border-rule/80 bg-white/[.025] p-2 sm:p-3; }
+  .walkthrough { @apply flex min-w-0 flex-[2] basis-[40rem] flex-col gap-2 sm:flex-row sm:items-center; }
+  .walkthrough ol { @apply grid min-w-0 flex-1 gap-1 sm:grid-cols-3; }
   .walkthrough li { @apply flex min-w-0; }
   .walkthrough li button {
-    @apply flex w-full min-w-0 items-center gap-2.5 rounded-lg border border-transparent px-2 py-1.5 text-left hover:bg-white/5 sm:px-3;
+    @apply flex w-full min-w-0 items-center gap-2.5 rounded-lg border border-transparent px-2 py-1.5 text-left hover:bg-white/5;
     transition: background-color .3s ease, border-color .3s ease;
   }
   .walkthrough li button[aria-pressed="true"] { @apply border-[#46627f] bg-white/8; }
@@ -114,32 +98,54 @@
   }
   .play[aria-pressed="true"] { @apply bg-[#2a4563] text-white; }
 
-  .hypothesis { @apply rounded-xl border border-dashed border-[#4f8c77] bg-resolved/8 p-3 text-sm text-[#dbe8f3]; }
+  .hypothesis { @apply grid min-w-0 flex-1 basis-[18rem] content-center gap-1.5 rounded-xl border border-dashed border-[#4f8c77] bg-resolved/8 px-3 py-2 text-xs text-[#dbe8f3]; }
   .hypothesis strong { @apply text-white; }
-  .toggle { @apply mt-2 grid grid-cols-2 gap-1 rounded-lg bg-well p-1 ring-1 ring-rule; }
+  .toggle { @apply grid grid-cols-2 gap-1 rounded-lg bg-well p-1 ring-1 ring-rule; }
   .toggle button { @apply min-h-9 rounded-md px-2 text-sm font-semibold text-frost hover:bg-white/5; transition: background-color .3s ease, color .3s ease; }
   .toggle button[aria-pressed="true"] { @apply bg-snow text-midnight hover:bg-snow; }
   .toggle button:last-child[aria-pressed="true"] { @apply bg-resolved-ink text-white; }
   .hint { @apply mt-2 flex items-start gap-1.5 text-xs text-slate-600; }
-  .night-band .hint { @apply text-frost; }
   .hint svg { @apply mt-px shrink-0; }
 
-  .chart-heading { @apply mt-9 mb-3 flex flex-wrap items-end justify-between gap-2; }
-  .timeline-title { @apply text-lg font-bold tracking-tight text-white sm:text-xl; }
-  .chart-heading p { @apply mt-1 text-sm text-frost; }
+  .chart-footer { @apply flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-rule/80 px-3 py-3 sm:px-4; }
+  .roster-note { @apply flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#dbe8f3]; }
+  .footnote { @apply w-full max-w-[90ch] text-xs leading-relaxed text-frost; }
   .ghost { @apply inline-flex items-center gap-2 rounded-lg border border-[#46627f] font-semibold text-[#dbe8f3] hover:bg-white/8; }
+
+  /* The count lives in the part of the curve that has no closure dates */
+  .readout { @apply grid content-center; }
+  .readout h3 { @apply text-sm font-semibold text-frost; }
+  .readout strong {
+    @apply block font-extrabold tabular-nums;
+    font-size: clamp(5rem, 14vw, 13rem);
+    line-height: .8;
+    letter-spacing: -.06em;
+    margin: .1em 0 .08em -.05em;
+    transition: color .5s ease, text-shadow .5s ease;
+  }
+  .readout.has-gap strong { @apply text-ember; text-shadow: 0 0 60px #dc454566; }
+  .readout.no-gap strong { @apply text-thaw; text-shadow: 0 0 60px #15966b66; }
+  .readout p { @apply text-sm text-frost; }
+  .readout-slot { @apply px-4 pt-4; }
+  .readout-inset .readout-slot {
+    position: absolute; z-index: 1; top: .5rem; left: 0; padding: 0 0 0 1.25rem;
+    height: calc(var(--stage-h) - 2.5rem);
+    width: calc(var(--label) + (100% - var(--label) - var(--outcome)) * var(--room) - 1.5rem);
+    display: grid; align-content: center;
+  }
 
   /* ---------- Break chart: curve and timeline on one axis ---------- */
   .break-chart {
-    --label: 10.5rem;
+    --label: 11.5rem;
     --outcome: 10.5rem;
-    @apply relative rounded-2xl border border-rule bg-well pt-2 pb-1;
+    --stage-h: 17rem;
+    @apply relative pt-2;
   }
   .curve-stage {
     --pt: 2.6rem;
     --pb: 2.9rem;
     position: relative;
-    height: 17rem;
+    height: var(--stage-h);
     margin-left: var(--label);
     margin-right: var(--outcome);
   }
@@ -179,7 +185,6 @@
   }
 
   .closure-picker { position: absolute; inset: 0; }
-  .curve-caption { position: absolute; top: .25rem; left: calc(1rem - var(--label)); @apply max-w-[14rem] text-xs leading-snug font-medium text-frost; }
   .closes-label { @apply absolute right-full bottom-2 pr-3 text-[11px] font-semibold whitespace-nowrap text-frost; }
   .closure-picker button {
     position: absolute; top: 0; bottom: 0;
@@ -192,7 +197,7 @@
     top: calc(var(--pt) + (100% - var(--pt) - var(--pb)) * var(--y));
     transition: top .55s cubic-bezier(.2, .7, .2, 1), background-color .4s ease, color .4s ease, scale .3s ease, font-size .3s ease;
   }
-  .closure-picker strong { margin-top: -1.35rem; @apply text-xl font-extrabold tabular-nums text-white; }
+  .closure-picker strong { margin-top: -1.35rem; @apply text-xl font-extrabold tabular-nums text-white; text-shadow: 0 0 3px var(--color-well), 0 0 10px var(--color-well); }
   .closure-picker .dot { width: 13px; height: 13px; border-radius: 99px; border: 2.5px solid var(--color-well); }
   .closure-picker .has-gap .dot { background: var(--color-conflict); }
   .closure-picker .no-gap .dot { background: #2bb383; }
@@ -224,7 +229,7 @@
   .timeline .selected-row { background: #ffffff0a; }
   .timeline .selected-row th:first-child { box-shadow: inset 3px 0 #8cc4ff; }
   .student-row { @apply inline-flex min-h-6 items-center rounded-sm text-sm font-semibold text-white underline decoration-[#5b7896] underline-offset-3 hover:decoration-white; }
-  .row-hostel { @apply hidden text-[11px] leading-snug font-normal whitespace-normal text-frost sm:block; }
+  .row-hostel { @apply hidden truncate text-[11px] leading-snug font-normal text-frost sm:block; }
   .row-hostel .nowrap { white-space: nowrap; }
   .row-mobile-status { @apply block text-[10px] font-normal text-frost sm:hidden; }
 
@@ -242,8 +247,6 @@
   .night.none { @apply bg-transparent; }
   .timeline .plan-column .status { @apply text-[11px]; }
 
-  .timeline-caption { @apply mt-3 flex flex-wrap items-center gap-x-5 gap-y-2; }
-  .timeline-caption p { @apply text-xs text-frost; }
   .legend { @apply flex flex-wrap gap-1.5 text-[11px]; }
   .legend span { @apply rounded px-2 py-1 font-semibold; }
   .night-band .legend .hostel { @apply bg-[#2b4a6e] text-[#d3e3f5]; }
@@ -328,6 +331,17 @@
   .message.bad { @apply border-conflict bg-[#fff0ed] text-[#992828]; }
   .message.good { @apply border-resolved bg-[#e3f5ed] text-[#146047]; }
 
+  .delivery { @apply mt-5 border-t border-slate-200 pt-4; }
+  .delivery h3 { @apply mb-2 text-sm font-bold; }
+  .trace { @apply grid gap-1.5 text-sm; }
+  .trace li { @apply flex items-start gap-2; }
+  .trace li svg { @apply mt-0.5 shrink-0 rounded-full bg-[#e3f5ed] p-0.5 text-[#146047]; }
+  .trace .done { @apply text-midnight; }
+  .trace .waiting { @apply text-slate-600; }
+  .pulse { @apply mt-1.5 size-2.5 shrink-0 rounded-full bg-[#d69e2e]; animation: pulse 1s ease-in-out infinite alternate; }
+  .phone-notice { @apply mt-3 rounded-xl bg-white p-3 text-sm shadow-[0_6px_20px_-10px_#14263d66]; animation: arrive .6s cubic-bezier(.2, .9, .3, 1.2) both; }
+  .phone-notice p { @apply mt-1 text-slate-700; }
+  .phone-more { @apply mt-2 text-center text-xs text-slate-600; }
   .phone { @apply mx-auto my-3 max-w-xs rounded-[1.6rem] border-[6px] border-midnight bg-snow p-3 shadow-lg; }
   .phone-title { @apply border-b border-slate-200 pb-2 text-center text-xs font-semibold text-slate-600; }
   dialog { @apply fixed inset-0 m-auto max-h-[85vh] w-[min(34rem,calc(100%-2rem))] overflow-y-auto rounded-xl border border-slate-300 bg-white p-5 text-sm text-midnight shadow-xl; }
@@ -343,21 +357,34 @@
   from { transform: scaleY(.3); opacity: .15; }
   to { transform: scaleY(1); opacity: 1; }
 }
+@keyframes pulse {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}
+@keyframes arrive {
+  from { transform: translateY(-14px) scale(.96); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
 @keyframes settle {
   from { transform: scale(.4); }
   to { transform: scale(1); }
 }
 
 @layer components {
+@media (min-width: 1024px) {
+  .break-chart { --stage-h: 19rem; }
+}
 @media (max-width: 1023px) {
   .break-chart { --label: 8.5rem; --outcome: 9rem; }
 }
 
 @media (max-width: 639px) {
   /* The outcome column is hidden; --outcome keeps a little room for the last closure date. */
-  .break-chart { --label: 4.6rem; --outcome: .9rem; @apply rounded-xl; }
+  .break-chart { --label: 4.6rem; --outcome: .9rem; --stage-h: 12.5rem; }
+  .readout-inset .readout-slot { padding-left: .6rem; top: .25rem; }
+  .readout h3, .readout p { @apply text-[11px] leading-tight; }
   .timeline-wrap { padding-right: var(--outcome); }
-  .curve-stage { --pt: 2.3rem; --pb: 2.4rem; height: 12.5rem; }
+  .curve-stage { --pt: 2.3rem; --pb: 2.4rem; }
   .timeline .plan-column { display: none; }
   .timeline th:first-child { @apply px-2; }
   .student-row { @apply text-xs; }
@@ -367,8 +394,6 @@
   .closure-picker button[aria-pressed="true"] strong { @apply text-2xl; margin-top: -1.45rem; }
   .chip-month, .chip-note { @apply sr-only; }
   .safe-zone span { @apply right-1 text-[10px]; }
-  .chart-heading { @apply mt-8; }
-  .curve-caption { left: calc(.5rem - var(--label)); @apply max-w-[8.5rem] text-[10px]; }
   .closes-label { @apply pr-1.5 text-[10px]; }
 }
 }
