@@ -21,6 +21,11 @@ export function optionsBetween(start: string, end: string) {
   return days
 }
 
+/** The nights a closure decision can change: from the earliest permitted closure to the last departure. */
+export function decisionNights(roster: StudentImpact[], earliest: string) {
+  return rosterNights(roster).filter(night => night >= earliest)
+}
+
 /** Every night that any student in the roster needs a bed for. Departure dates are excluded. */
 function rosterNights(roster: StudentImpact[]) {
   const dates = roster.flatMap(row => row.required ? [row.required.start, row.required.end] : []).sort()
@@ -79,11 +84,13 @@ function nightState(row: StudentImpact, night: string) {
  * The break curve and the night-by-night timeline share one horizontal axis: each closure date sits on
  * the boundary before its first closed night, so the selected closure is a single line through both.
  */
-export function BreakChart({ explore, variant, scenario, rows, selected, onClosure, onStudent, readout }: {
+export function BreakChart({ explore, variant, scenario, rows, selected, onClosure, onStudent }: {
   explore: Explore; variant: Variant; scenario: Scenario; rows: StudentImpact[]; selected: string
-  onClosure: (closure: string) => void; onStudent: (id: string) => void; readout?: React.ReactNode
+  onClosure: (closure: string) => void; onStudent: (id: string) => void
 }) {
-  const nights = rosterNights(scenario.rows)
+  // Nights before the earliest closure in the operating window are identical under every option, so the
+  // shared axis starts there and the curve uses the full width.
+  const nights = decisionNights(scenario.rows, explore.limits.earliest)
   const at = (date: string) => nights.length
     ? 100 * ((Date.parse(date) - Date.parse(nights[0])) / DAY) / nights.length : 0
   const peak = Math.max(...Object.values(explore.variants).flatMap(entry => entry.scenarios.map(item => item.nights)))
@@ -92,21 +99,17 @@ export function BreakChart({ explore, variant, scenario, rows, selected, onClosu
   const active = explore.variants[variant]
   const path = (scenarios: Scenario[]) => scenarios.map((item, index) => `${index ? 'L' : 'M'}${at(item.closure)},${y(item.nights)}`).join(' ')
   const area = (scenarios: Scenario[]) => `${path(scenarios)} L${at(scenarios.at(-1)!.closure)},100 L${at(scenarios[0].closure)},100 Z`
-  const column = nights.length ? 100 / nights.length : 0
   const earliest = active.earliest_without_known_gaps
-  const safeStart = earliest ? Math.max(0, at(earliest) - column / 2) : 100
+  const safeStart = earliest ? at(earliest) : 100
   const summary = active.scenarios.map(item => `${day(item.closure)} ${nightText(item.nights)}`).join(', ')
   const cut = at(scenario.closure)
-  // Nights before the first closure date have no curve; the readout uses that space when it is wide enough.
-  const room = active.scenarios.length ? at(active.scenarios[0].closure) / 100 : 0
-  const inset = room >= 0.25
 
-  return <div className={`break-chart ${inset ? 'readout-inset' : ''}`} style={{ '--cut': `${cut}%`, '--room': room } as CSSProperties}>
-    {readout && <div className="readout-slot">{readout}</div>}
+  return <div className="break-chart" style={{ '--cut': `${cut}%` } as CSSProperties}>
     <div className="curve-stage">
+      <p className="axis-title" aria-hidden="true">Uncovered nights<br />by closure date</p>
       <p className="sr-only">Uncovered nights by closure date, {variant === 'pending' ? 'with the guesthouse stay pending' : 'assuming the guesthouse stay is confirmed'}: {summary}.</p>
       <div className="curve-plot" aria-hidden="true">
-        {earliest && <div className="safe-zone" style={{ left: `${safeStart}%` }}>
+        {earliest && <div className="safe-zone" style={{ left: `calc(${safeStart}% - 1.2rem)` }}>
           <span>No known gaps</span>
         </div>}
         <div className="closed-zone" />
@@ -199,7 +202,7 @@ export function walkthroughSteps(explore: Explore): Step[] {
   return [
     { closure: explore.proposed_closure, variant: 'pending', title: `Close ${day(explore.proposed_closure)}`, detail: 'As proposed' },
     { closure: target, variant: 'pending', title: `Close ${day(target)}`, detail: 'Stay still pending' },
-    { closure: target, variant: 'assumed_confirmed', title: 'Stay confirmed', detail: `${place}, assumed` },
+    { closure: target, variant: 'assumed_confirmed', title: 'Stay confirmed', detail: `If ${place.split(' ')[0]} confirms` },
   ]
 }
 

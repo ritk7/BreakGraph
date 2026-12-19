@@ -24,6 +24,22 @@ function headline(scenario: Scenario) {
   return `A ${closure} closure leaves ${studentText(scenario.affected)} with ${nightText(scenario.nights)} and no confirmed place to stay.`
 }
 
+/** One field, before and after, with the change in words so it never depends on colour. */
+function Field({ label, before, after, note, unknown = false }: {
+  label: string; before: number; after: number; note?: string; unknown?: boolean
+}) {
+  const change = after - before
+  const tone = unknown ? (after ? 'unresolved' : 'same') : change > 0 ? 'worse' : change < 0 ? 'better' : 'same'
+  return <div className={`field ${tone}`}>
+    <h3>{label}</h3>
+    <p className="field-values">
+      <span className="before"><span className="sr-only">Existing: </span>{before}</span>
+      <span className="after"><span className="sr-only">This closure: </span><strong>{after}</strong></span>
+    </p>
+    <p className="field-note">{change > 0 ? `${change} more` : change < 0 ? `${-change} fewer` : 'No change'}{note ? ` · ${note}` : ''}</p>
+  </div>
+}
+
 function App() {
   const [data, setData] = useState<Dashboard>()
   const [explore, setExplore] = useState<Explore>()
@@ -187,7 +203,10 @@ function App() {
   return <>
     <header className="topbar">
         <div className="shell nav">
-          <a className="brand" href="./"><span className="brand-mark"><Activity size={19} /></span>BreakGraph</a>
+          <div className="nav-left">
+            <a className="brand" href="./"><span className="brand-mark"><Activity size={17} aria-hidden="true" /></span><span className="brand-name">BreakGraph</span></a>
+            <h1><span aria-hidden="true" className="crumb">/</span> Winter hostel closure</h1>
+          </div>
           <div className="nav-right">
             <span className="demo-label">Fictional demo data</span>
             {data && !readOnly && <button className="nav-button" onClick={() => {
@@ -205,25 +224,38 @@ function App() {
     <main>
     <div className="night-band">
       <div className="shell stage-shell">
-        <div className="page-heading">
-          <h1>Winter Housing Simulator</h1>
-          <p>Test a hostel closure date before students lose a place to stay.</p>
-          {explore && <p className="whatif-tag"><FlaskConical size={15} /> What-if explorer · fictional roster · nothing is saved</p>}
-        </div>
         {!explore && !exploreError && busy && <p className="stage-status" role="status">Calculating housing coverage…</p>}
         {exploreError && <p className="message bad" role="alert">What-if explorer unavailable. {exploreError}
           {' '}<button className="secondary compact" onClick={() => void loadExplore()}>Retry</button></p>}
 
         {explore && scenario && existing && <section className="stage" aria-labelledby="explorer-heading">
-          <h2 id="explorer-heading" className="headline" aria-live="polite">{headline(scenario)}</h2>
-          <div className="stage-facts">
-            <p className="subline">
-              No known gaps from <strong>{pendingSafe ? day(pendingSafe) : 'none in window'}</strong> while
-              Student {explore.alternative.student_id}’s guesthouse stay is pending, or from <strong>{assumedSafe ? day(assumedSafe) : 'none in window'}</strong> if it is confirmed.
-            </p>
-            <div className="mini-stats">
-              <div className={scenario.affected ? 'mini danger' : 'mini safe'}><h3>Affected students</h3><p><strong>{scenario.affected}</strong> of {scenario.rows.length} · {existing.affected} at existing {day(existing.closure)}</p></div>
-              <div className={scenario.unknown ? 'mini unresolved' : 'mini'}><h3>Incomplete plans</h3><p><strong>{scenario.unknown}</strong> · {scenario.unknown ? 'never counted as safe' : 'all dates supplied'}</p></div>
+          <div className="hero">
+            <div className="hero-lead">
+              <p className="whatif-tag"><FlaskConical size={14} aria-hidden="true" /> What-if explorer · fictional roster · nothing is saved</p>
+              <div className={`readout ${scenario.nights ? 'has-gap' : 'no-gap'}`}>
+                <strong aria-hidden="true">{shownNights}</strong>
+                <span className="sr-only">{scenario.nights}</span>
+                <div className="readout-label">
+                  <h3>Uncovered nights</h3>
+                  <p>if the hostel closes {day(scenario.closure)}</p>
+                </div>
+              </div>
+              <h2 id="explorer-heading" className="headline" aria-live="polite">{headline(scenario)}</h2>
+            </div>
+
+            <div className="compare" role="group" aria-labelledby="compare-heading">
+              <p id="compare-heading" className="compare-head">
+                <span>Against the existing closure</span>
+                <span className="compare-cols" aria-hidden="true"><span>{day(existing.closure)}</span><span>{day(scenario.closure)}</span></span>
+              </p>
+              <Field label="Affected students" before={existing.affected} after={scenario.affected} note={`of ${scenario.rows.length}`} />
+              <Field label="Uncovered nights" before={existing.nights} after={scenario.nights} />
+              <Field label="Incomplete plans" before={existing.unknown} after={scenario.unknown} unknown
+                note={scenario.unknown ? 'never counted as safe' : 'all dates supplied'} />
+              <p className="safe-from">
+                Earliest closure with no known gaps: <strong>{pendingSafe ? day(pendingSafe) : 'none in window'}</strong> while
+                Student {explore.alternative.student_id}’s guesthouse stay is pending, <strong>{assumedSafe ? day(assumedSafe) : 'none in window'}</strong> if it is confirmed.
+              </p>
             </div>
           </div>
 
@@ -243,11 +275,11 @@ function App() {
                   })}
                 </ol>
                 <button className="play" onClick={playWalkthrough} aria-pressed={playing}>
-                  {playing ? <><Pause size={15} /> Stop</> : <><Play size={15} /> Play walkthrough</>}
+                  {playing ? <><Pause size={15} aria-hidden="true" /> Stop</> : <><Play size={15} aria-hidden="true" /> Play walkthrough</>}
                 </button>
               </div>}
               <div className="hypothesis" role="group" aria-labelledby="hypothesis-label">
-                <p id="hypothesis-label"><strong>Hypothesis:</strong> Student {explore.alternative.student_id} stays at {explore.alternative.place}, {dateRange(explore.alternative)}</p>
+                <p id="hypothesis-label">What if Student {explore.alternative.student_id}’s stay at {explore.alternative.place}, {dateRange(explore.alternative)}, is confirmed?</p>
                 <div className="toggle">
                   <button aria-pressed={!assumed} onClick={() => chooseVariant('pending')}>Stay pending</button>
                   <button aria-pressed={assumed} onClick={() => chooseVariant('assumed_confirmed')}>Assume confirmed</button>
@@ -257,26 +289,20 @@ function App() {
 
             <h3 className="sr-only">Who loses a bed, night by night</h3>
             <BreakChart explore={explore} variant={variant} scenario={scenario} rows={visibleRows}
-              selected={selected} onClosure={chooseClosure} onStudent={setSelected}
-              readout={<div className={`readout ${scenario.nights ? 'has-gap' : 'no-gap'}`}>
-                <h3>Uncovered nights</h3>
-                <strong aria-hidden="true">{shownNights}</strong>
-                <span className="sr-only">{scenario.nights}</span>
-                <p>{existing.nights} at existing {day(existing.closure)}</p>
-              </div>} />
+              selected={selected} onClosure={chooseClosure} onStudent={setSelected} />
 
             <div className="chart-footer">
-              <p className="roster-note">{allRows
-                ? `Showing all ${scenario.rows.length} fictional students.`
-                : `Showing ${visibleRows.length} of ${scenario.rows.length} fictional students: everyone affected, unknown or selected.`}
-                {' '}<button className="ghost compact" aria-pressed={allRows}
-                  onClick={() => setAllRows(!allRows)}>{allRows ? 'Focus on impact' : 'Show all students'}</button></p>
-              <div className="legend" aria-label="Timeline key"><span className="hostel">H Hostel</span><span className="alternative">A Alternative</span><span className="exception">E Exception</span><span className="gap">! Uncovered</span><span className="uncertain">? Unknown</span><span className="none">Outside stay</span></div>
+              <div className="legend" aria-label="Timeline key"><span className="hostel">H Hostel</span><span className="alternative">A Alternative</span><span className="exception">E Exception</span><span className="gap">! Uncovered</span><span className="uncertain">? Unknown</span></div>
               <div className="curve-legend" aria-hidden="true">
                 <span className="key pending">Stay pending</span>
                 <span className="key assumed">Stay assumed confirmed</span>
               </div>
-              <p className="footnote">Each column is one night; departure dates are excluded. Hatched nights fall after the closure. Changing the hypothesis only changes this what-if. It never confirms the stay or changes the live policy.</p>
+              <p className="roster-note">{allRows
+                ? `All ${scenario.rows.length} fictional students.`
+                : `${visibleRows.length} of ${scenario.rows.length} fictional students: everyone affected, unknown or selected.`}
+                {' '}<button className="ghost compact" aria-pressed={allRows}
+                  onClick={() => setAllRows(!allRows)}>{allRows ? 'Focus on impact' : 'Show all students'}</button></p>
+              <p className="footnote">Each column is one night; departure dates are excluded. Nights before {day(explore.limits.earliest)} are the same under every option, so they are not drawn. Hatched nights fall after the closure. The hypothesis changes only this what-if. It never confirms the stay or changes the live policy.</p>
             </div>
           </div>
         </section>}
@@ -327,7 +353,13 @@ function App() {
               onClick={() => act(async () => { setApproved(false); setPublished(false); setReview(await api('/review', request)) }, true)}>
               Review policy <ArrowRight size={17} />
             </button>}
-          {published && !readOnly && <DeliveryTrace key={data.policy_version} policyVersion={data.policy_version} />}
+          {published && !readOnly ? <DeliveryTrace key={data.policy_version} policyVersion={data.policy_version} />
+            : <ol className="pipeline" aria-label="What publishing does">
+              {(liveSource === 'AWS'
+                ? ['Human review', 'DynamoDB transaction, new policy version', 'Stream starts the notifier Lambda', 'One update per affected student']
+                : ['Human review', 'New policy version', 'Notifier runs', 'One update per affected student']
+              ).map(step => <li key={step}>{step}</li>)}
+            </ol>}
         </section>}
       </div>}
 
