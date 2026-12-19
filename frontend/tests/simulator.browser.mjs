@@ -193,3 +193,54 @@ test('the student inbox shows only actual receipts for the selected student', as
     assert.ok(targets.includes('F') && targets.includes('C'))
   })
 })
+
+test('the walkthrough steps through the fixture’s 7, 2 and 0 nights without calling the live API', async () => {
+  const requests = []
+  await withPage((route, url) => {
+    requests.push(`${route.request().method()} ${url.pathname}${url.search}`)
+    return ok(route, dashboard)
+  }, async page => {
+    const liveRequests = requests.length
+    const steps = page.getByRole('list', { name: 'Walkthrough' })
+    assert.deepEqual(await steps.locator('.step-count').allTextContents(), ['7', '2', '0'])
+    const readout = page.locator('.readout strong')
+    const outcome = page.getByRole('region', { name: 'Student C' })
+    await outcome.getByText('4 nights with nowhere confirmed to sleep').waitFor()
+
+    await page.getByRole('button', { name: 'Play walkthrough' }).click()
+    await page.getByRole('button', { name: 'Stop' }).waitFor()
+    await page.getByRole('heading', { level: 2, name: /^A Dec 22 closure leaves 1 student with 2 nights/ }).waitFor({ timeout: 6000 })
+    await page.getByRole('heading', { level: 2, name: /^A Dec 22 closure leaves no known gaps/ }).waitFor({ timeout: 6000 })
+    await page.getByRole('button', { name: 'Play walkthrough' }).waitFor({ timeout: 3000 })
+    await readout.filter({ hasText: /^0$/ }).waitFor()
+    assert.equal(await readout.textContent(), '0')
+    assert.equal(await page.getByRole('button', { name: 'Assume confirmed' }).getAttribute('aria-pressed'), 'true')
+    await outcome.getByText('A bed every night until Dec 24').waitFor()
+    await outcome.getByText('This assumes Cedar Guesthouse confirms. It is a what-if, not a booking.').waitFor()
+    await outcome.getByText('Not confirmed · itinerary v1').waitFor()
+
+    await steps.getByRole('button', { name: /Close Dec 20/ }).click()
+    assert.equal(await page.getByRole('button', { name: 'Stay pending', exact: true }).getAttribute('aria-pressed'), 'true')
+    await outcome.getByText('4 nights with nowhere confirmed to sleep').waitFor()
+    assert.ok(requests.every(request => request.startsWith('GET ')))
+    assert.equal(requests.length, liveRequests, 'the walkthrough must not call the live API')
+  })
+})
+
+test('with reduced motion the readout jumps straight to the new count', async () => {
+  const page = await browser.newPage({ reducedMotion: 'reduce' })
+  page.setDefaultTimeout(5000)
+  try {
+    await page.route('**/api/**', route => {
+      const url = new URL(route.request().url())
+      return ok(route, url.searchParams.get('view') === 'explore' ? explore : dashboard)
+    })
+    await page.goto(app)
+    await page.getByRole('heading', { name: 'Affected students' }).waitFor()
+    await page.getByRole('group', { name: 'Closure date' }).getByRole('button', { name: /Dec 22/ }).click()
+    assert.equal(await page.locator('.readout strong').textContent(), '2')
+    assert.equal(await page.locator('.readout .sr-only').textContent(), '2')
+  } finally {
+    await page.close()
+  }
+})

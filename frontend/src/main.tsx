@@ -1,29 +1,18 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  Activity, AlertCircle, ArrowRight, Bell, Check, CircleHelp, Cloud, FlaskConical, Moon, ShieldCheck, Users,
+  Activity, ArrowRight, Bell, Check, Cloud, FlaskConical, Pause, Play, ShieldCheck,
 } from 'lucide-react'
 import { api, liveSource, readOnly } from './api'
-import type { Dashboard, DateRange, Explore, Review, Scenario, StudentImpact, Updates, Variant } from './api'
-import '@fontsource-variable/inter'
+import type { Dashboard, DateRange, Explore, Review, Scenario, Updates, Variant } from './api'
+import { BreakChart, Outcome, day, nightText, optionsBetween, useCountTo, walkthroughSteps } from './explorer'
+import '@fontsource-variable/inter/opsz.css'
 import './style.css'
 
-const formatDate = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' })
-const day = (iso: string) => formatDate.format(new Date(iso))
 const dateRange = (range: DateRange) => `${day(range.start)}–${day(range.end)}`
-const nightText = (count: number) => `${count} ${count === 1 ? 'night' : 'nights'}`
 const studentText = (count: number) => `${count} ${count === 1 ? 'student' : 'students'}`
 const planText = (count: number) => `${count} incomplete ${count === 1 ? 'plan' : 'plans'}`
 const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : 'The request failed.'
-const optionsBetween = (start: string, end: string) => {
-  const cursor = new Date(start)
-  const days: string[] = []
-  while (cursor <= new Date(end)) {
-    days.push(cursor.toISOString().slice(0, 10))
-    cursor.setUTCDate(cursor.getUTCDate() + 1)
-  }
-  return days
-}
 
 function headline(scenario: Scenario) {
   const closure = day(scenario.closure)
@@ -33,120 +22,6 @@ function headline(scenario: Scenario) {
       : `A ${closure} closure leaves no known accommodation gaps.`
   }
   return `A ${closure} closure leaves ${studentText(scenario.affected)} with ${nightText(scenario.nights)} and no confirmed place to stay.`
-}
-
-function Status({ row }: { row: StudentImpact }) {
-  if (row.status === 'unknown') return <span className="status unknown"><CircleHelp size={14} /> Dates missing</span>
-  if (row.status === 'covered') return <span className="status covered"><Check size={14} /> Covered</span>
-  return <span className="status affected"><AlertCircle size={14} /> {nightText(row.nights ?? 0)} uncovered</span>
-}
-
-function departure(row: StudentImpact) {
-  return row.required ? `Departs ${day(row.required.end)}` : 'Departure date not submitted'
-}
-
-function Timeline({ rows, roster, closure, selected, onSelect }: {
-  rows: StudentImpact[]; roster: StudentImpact[]; closure: string; selected: string
-  onSelect: (id: string) => void
-}) {
-  const dates = roster.flatMap(row => row.required ? [row.required.start, row.required.end] : []).sort()
-  const lastDate = dates.at(-1)
-  const nights = dates[0] && lastDate ? optionsBetween(dates[0], lastDate).slice(0, -1) : []
-  return <div className="timeline-wrap">
-    <table className="timeline">
-      <caption className="sr-only">Accommodation coverage by night and fictional student</caption>
-      <thead><tr><th scope="col">Student</th>{nights.map(night =>
-        <th scope="col" className={night === closure ? 'closure' : ''} key={night}>
-          <span className="sr-only">{day(night)}{night === closure ? ', first closed night' : ''}</span>
-          <span aria-hidden="true"><span className="night-month">{day(night).split(' ')[0]} </span>{Number(night.slice(-2))}</span>
-        </th>)}
-        <th scope="col" className="plan-column">Outcome</th></tr></thead>
-      <tbody>{rows.map(row => <tr key={row.id} className={row.id === selected ? 'selected-row' : ''}>
-        <th scope="row">
-          <button className="student-row" aria-pressed={row.id === selected} onClick={() => onSelect(row.id)}>Student {row.id}</button>
-          <small className="row-hostel">{row.hostel} · {departure(row)}</small>
-          <small className="row-mobile-status">{row.status === 'unknown' ? 'Dates missing' : row.status === 'covered' ? 'Covered' : `${row.nights} uncovered`}</small>
-        </th>
-        {nights.map(night => {
-          const within = (range: DateRange) => range.start <= night && night < range.end
-          const gap = row.gaps.some(within)
-          const kind = row.coverage.find(within)?.kind
-          let label = 'Outside required stay'
-          if (!row.required) label = 'Unknown'
-          else if (within(row.required)) {
-            const coverageLabels = { hostel: 'Hostel', alternative: 'Alternative', exception: 'Exception' }
-            label = gap ? 'Uncovered' : kind ? coverageLabels[kind] : 'Covered'
-          }
-          const style = label === 'Outside required stay' ? 'none'
-            : label === 'Uncovered' ? 'gap' : label === 'Unknown' ? 'uncertain' : kind
-          return <td className={night === closure ? 'closure' : ''} key={night}>
-            {/* Keyed by state so only cells whose coverage changes replay the transition. */}
-            <span key={style} className={`night ${style}`} title={label}>
-              <span className="sr-only">{label}</span>
-              <span aria-hidden="true">{gap ? '!' : !row.required ? '?' : label === 'Outside required stay' ? '·' : label[0]}</span>
-            </span>
-          </td>
-        })}
-        <td className="plan-column"><Status row={row} /></td>
-      </tr>)}</tbody>
-    </table>
-  </div>
-}
-
-const CHART = { width: 640, height: 250, left: 40, right: 16, top: 48, bottom: 40, inset: 36 }
-
-function BreakCurve({ explore, variant, closure, onSelect }: {
-  explore: Explore; variant: Variant; closure: string; onSelect: (closure: string) => void
-}) {
-  const closures = explore.variants.pending.scenarios.map(scenario => scenario.closure)
-  const peak = Math.max(...Object.values(explore.variants).flatMap(entry => entry.scenarios.map(item => item.nights)))
-  const top = Math.max(8, Math.ceil((peak + 2) / 2) * 2)
-  const plotWidth = CHART.width - CHART.left - CHART.right
-  const plotHeight = CHART.height - CHART.top - CHART.bottom
-  const step = closures.length > 1 ? (plotWidth - 2 * CHART.inset) / (closures.length - 1) : 0
-  const x = (index: number) => CHART.left + CHART.inset + index * step
-  const y = (nights: number) => CHART.top + plotHeight * (1 - nights / top)
-  const ticks = [0, top / 2, top]
-  const active = explore.variants[variant]
-  const selectedIndex = closures.indexOf(closure)
-  const earliest = active.earliest_without_known_gaps
-  const existingIndex = closures.indexOf(explore.existing_closure)
-  const line = (scenarios: Scenario[]) => scenarios.map((item, index) => `${index ? 'L' : 'M'}${x(index)},${y(item.nights)}`).join(' ')
-  const area = (scenarios: Scenario[]) => `${line(scenarios)} L${x(scenarios.length - 1)},${y(0)} L${x(0)},${y(0)} Z`
-  const summary = active.scenarios.map(item => `${day(item.closure)} ${nightText(item.nights)}`).join(', ')
-  return <svg className="curve" viewBox={`0 0 ${CHART.width} ${CHART.height}`} role="img"
-    aria-label={`Uncovered nights by closure date, ${variant === 'pending' ? 'with the guesthouse stay pending' : 'assuming the guesthouse stay is confirmed'}: ${summary}.`}>
-    {ticks.map(tick => <g key={tick} aria-hidden="true">
-      <line className="curve-grid" x1={CHART.left} x2={CHART.width - CHART.right} y1={y(tick)} y2={y(tick)} />
-      <text className="curve-tick" x={CHART.left - 10} y={y(tick) + 4} textAnchor="end">{tick}</text>
-    </g>)}
-    <text className="curve-axis" x={CHART.left} y={16}>Uncovered nights across the fictional roster</text>
-    {earliest && closures.includes(earliest) && <g className="curve-safe" aria-hidden="true">
-      <rect x={x(closures.indexOf(earliest)) - step / 2} y={CHART.top - 22}
-        width={CHART.width - CHART.right - x(closures.indexOf(earliest)) + step / 2} height={y(0) - CHART.top + 22} rx={8} />
-      <text x={x(closures.indexOf(earliest)) - step / 2 + 8} y={CHART.top - 8}>
-        <tspan className="safe-long">No known gaps</tspan><tspan className="safe-short">No gaps</tspan>
-      </text>
-    </g>}
-    {selectedIndex >= 0 && <line className="curve-selected" style={{ transform: `translateX(${x(selectedIndex)}px)` }}
-      x1={0} x2={0} y1={Math.min(y(active.scenarios[selectedIndex].nights) + 10, y(0))} y2={y(0)} />}
-    {(['pending', 'assumed_confirmed'] as Variant[]).map(name => {
-      const scenarios = explore.variants[name].scenarios
-      const on = name === variant
-      return <g key={name} className={`curve-series ${name} ${on ? 'active' : 'muted'}`} aria-hidden="true">
-        <path className="curve-area" d={area(scenarios)} />
-        <path className="curve-line" d={line(scenarios)} />
-        {scenarios.map((item, index) => <g key={item.closure} className="curve-point" onClick={() => onSelect(item.closure)}>
-          <circle cx={x(index)} cy={y(item.nights)} r={on ? (index === selectedIndex ? 8 : 6) : 4} />
-          {on && <text x={x(index)} y={y(item.nights) - 13} textAnchor="middle">{item.nights}</text>}
-          <rect className="curve-hit" x={x(index) - 22} y={CHART.top - 10} width={44} height={plotHeight + 20} />
-        </g>)}
-      </g>
-    })}
-    {closures.map((item, index) => <text key={item} aria-hidden="true" className={`curve-date ${index === selectedIndex ? 'on' : ''}`}
-      x={x(index)} y={CHART.height - 16} textAnchor="middle">{day(item)}</text>)}
-    {existingIndex >= 0 && <text aria-hidden="true" className="curve-existing" x={x(existingIndex)} y={CHART.height - 2} textAnchor="middle">existing</text>}
-  </svg>
 }
 
 function App() {
@@ -168,6 +43,15 @@ function App() {
   const [updatesError, setUpdatesError] = useState('')
   const [updatesRefresh, setUpdatesRefresh] = useState(0)
   const [approved, setApproved] = useState(false)
+  const [playing, setPlaying] = useState(false)
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([])
+
+  const stopWalkthrough = useCallback(() => {
+    timers.current.forEach(clearTimeout)
+    timers.current = []
+    setPlaying(false)
+  }, [])
+  useEffect(() => stopWalkthrough, [stopWalkthrough])
 
   const refresh = useCallback(async (dates?: { proposed: string; comparison: string }) => {
     const query = dates ? `?${new URLSearchParams(dates)}` : ''
@@ -277,108 +161,139 @@ function App() {
   const row = scenario?.rows.find(student => student.id === selected)
   const visibleRows = scenario?.rows.filter(student =>
     allRows || student.status !== 'covered' || student.id === selected) ?? []
+  const steps = explore ? walkthroughSteps(explore) : []
+  const stepIndex = steps.findIndex(step => step.closure === scenario?.closure && step.variant === variant)
+  const shownNights = useCountTo(scenario?.nights ?? 0)
+
+  function chooseClosure(next: string) { stopWalkthrough(); setClosure(next) }
+  function chooseVariant(next: Variant) { stopWalkthrough(); setVariant(next) }
+  function goTo(index: number) {
+    setClosure(steps[index].closure)
+    setVariant(steps[index].variant)
+  }
+  function playWalkthrough() {
+    if (playing) return stopWalkthrough()
+    stopWalkthrough()
+    if (explore) setSelected(explore.alternative.student_id)
+    setPlaying(true)
+    goTo(0)
+    timers.current = steps.slice(1).map((_, index) => setTimeout(() => goTo(index + 1), 2400 * (index + 1)))
+    timers.current.push(setTimeout(() => setPlaying(false), 2400 * (steps.length - 1) + 400))
+  }
 
   return <>
     <header className="topbar">
-      <div className="shell nav">
-        <a className="brand" href="./"><span className="brand-mark"><Activity size={21} /></span>BreakGraph</a>
-        <div className="nav-right">
-          <span className="demo-label">Fictional demo data</span>
-          {data && !readOnly && <button className="nav-button" onClick={() => {
-            setUpdates(undefined)
-            setUpdatesError('')
-            setNoticeStudent('')
-            setNoticeView(true)
-          }} aria-label="Open targeted updates">
-            <Bell size={17} /> <span>Updates</span> {!simulationStale && <span className="count" title="Delivered updates">{noticeCount}</span>}
-          </button>}
+        <div className="shell nav">
+          <a className="brand" href="./"><span className="brand-mark"><Activity size={19} /></span>BreakGraph</a>
+          <div className="nav-right">
+            <span className="demo-label">Fictional demo data</span>
+            {data && !readOnly && <button className="nav-button" onClick={() => {
+              setUpdates(undefined)
+              setUpdatesError('')
+              setNoticeStudent('')
+              setNoticeView(true)
+            }} aria-label={simulationStale ? 'Open targeted updates' : `Open targeted updates, ${noticeCount} delivered`}>
+              <Bell size={17} /> <span>Updates</span> {!simulationStale && <span className="count" title="Delivered updates" aria-hidden="true">{noticeCount}</span>}
+            </button>}
+          </div>
         </div>
-      </div>
     </header>
-    <main className="shell main">
-      <div className="page-heading">
-        <div><h1>Winter Housing Simulator</h1><p>Test a hostel closure date before students lose a place to stay.</p></div>
-      </div>
-      {error && <p className="message bad" role="alert">{error}</p>}
-      {feedback && <p className="message good" role="status">{feedback}</p>}
-      {!explore && !exploreError && busy && <p role="status">Calculating housing coverage…</p>}
 
-      {exploreError && <p className="message bad" role="alert">What-if explorer unavailable. {exploreError}
-        {' '}<button className="secondary compact" onClick={() => void loadExplore()}>Retry</button></p>}
+    <main>
+    <div className="night-band">
+      <div className="shell stage-shell">
+        <div className="page-heading">
+          <h1>Winter Housing Simulator</h1>
+          <p>Test a hostel closure date before students lose a place to stay.</p>
+        </div>
+        {!explore && !exploreError && busy && <p className="stage-status" role="status">Calculating housing coverage…</p>}
+        {exploreError && <p className="message bad" role="alert">What-if explorer unavailable. {exploreError}
+          {' '}<button className="secondary compact" onClick={() => void loadExplore()}>Retry</button></p>}
 
-      {explore && scenario && existing && <section className="card hero" aria-labelledby="explorer-heading">
-        <p className="eyebrow"><FlaskConical size={15} /> What-if explorer · fictional roster · nothing is saved</p>
-        <h2 id="explorer-heading" className="headline" aria-live="polite">{headline(scenario)}</h2>
-        <p className="subline">
-          Earliest closure with no known gaps: <strong>{pendingSafe ? day(pendingSafe) : 'none in window'}</strong> while
-          Student {explore.alternative.student_id}’s guesthouse stay is pending, or <strong>{assumedSafe ? day(assumedSafe) : 'none in window'}</strong> if
-          it is confirmed. {scenario.unknown > 0 && <>{planText(scenario.unknown)} still {scenario.unknown === 1 ? 'needs' : 'need'} follow-up.</>}
-        </p>
-
-        <div className="hero-grid">
-          <div className="curve-card">
-            <BreakCurve explore={explore} variant={variant} closure={scenario.closure} onSelect={setClosure} />
-            <div className="closure-picker" role="group" aria-label="Closure date">
-              {scenarios!.map(item => <button key={item.closure} aria-pressed={item.closure === scenario.closure}
-                onClick={() => setClosure(item.closure)}>
-                <span>{day(item.closure)}{item.closure === explore.existing_closure ? ' · existing' : ''}</span>
-                <strong>{item.nights}</strong>
-                <span className="sr-only">uncovered {item.nights === 1 ? 'night' : 'nights'}</span>
-              </button>)}
+        {explore && scenario && existing && <section className="stage" aria-labelledby="explorer-heading">
+          <div className="stage-grid">
+          <div>
+          <p className="whatif-tag"><FlaskConical size={15} /> What-if explorer · fictional roster · nothing is saved</p>
+          <div className="stage-intro">
+            <div className="stage-copy">
+              <h2 id="explorer-heading" className="headline" aria-live="polite">{headline(scenario)}</h2>
+              <p className="subline">
+                Earliest closure with no known gaps: <strong>{pendingSafe ? day(pendingSafe) : 'none in window'}</strong> while
+                Student {explore.alternative.student_id}’s guesthouse stay is pending, or <strong>{assumedSafe ? day(assumedSafe) : 'none in window'}</strong> if
+                it is confirmed. {scenario.unknown > 0 && <>{planText(scenario.unknown)} still {scenario.unknown === 1 ? 'needs' : 'need'} follow-up.</>}
+              </p>
+              <div className="mini-stats">
+                <div className={scenario.affected ? 'mini danger' : 'mini safe'}><h3>Affected students</h3><strong>{scenario.affected}</strong><p>{existing.affected} at existing {day(existing.closure)}</p></div>
+                <div className={scenario.unknown ? 'mini unresolved' : 'mini'}><h3>Incomplete plans</h3><strong>{scenario.unknown}</strong><p>{scenario.unknown ? 'Never counted as safe' : 'All dates supplied'}</p></div>
+              </div>
+            </div>
+            <div className={`readout ${scenario.nights ? 'has-gap' : 'no-gap'}`}>
+              <h3>Uncovered nights</h3>
+              <strong aria-hidden="true">{shownNights}</strong>
+              <span className="sr-only">{scenario.nights}</span>
+              <p>{existing.nights} at existing {day(existing.closure)}</p>
             </div>
           </div>
-          <div className="hero-side">
-            <div className="stats" aria-label="Hypothetical impact" aria-live="polite">
-              <div className={scenario.affected ? 'stat danger' : 'stat'}><Users size={17} /><div><h3>Affected students</h3><strong>{scenario.affected}</strong><p>{existing.affected} at existing {day(existing.closure)}</p></div></div>
-              <div className={scenario.nights ? 'stat danger' : 'stat safe'}><Moon size={17} /><div><h3>Uncovered nights</h3><strong>{scenario.nights}</strong><p>{existing.nights} at existing {day(existing.closure)}</p></div></div>
-              <div className={scenario.unknown ? 'stat unresolved' : 'stat'}><CircleHelp size={17} /><div><h3>Incomplete plans</h3><strong>{scenario.unknown}</strong><p>{scenario.unknown ? 'Never counted as safe' : 'All dates supplied'}</p></div></div>
-            </div>
+          </div>
+
+          <div className="controls">
+            {steps.length > 0 && <div className="walkthrough">
+              <ol aria-label="Walkthrough">
+                {steps.map((step, index) => {
+                  const count = explore.variants[step.variant].scenarios.find(item => item.closure === step.closure)?.nights ?? 0
+                  return <li key={step.title}>
+                    <button aria-pressed={index === stepIndex} className={count ? 'has-gap' : 'no-gap'}
+                      onClick={() => { stopWalkthrough(); goTo(index) }}>
+                      <span className="step-count">{count}</span>
+                      <span className="step-text"><span className="step-title">{step.title}</span><span className="step-detail">{step.detail}</span></span>
+                    </button>
+                  </li>
+                })}
+              </ol>
+              <button className="play" onClick={playWalkthrough} aria-pressed={playing}>
+                {playing ? <><Pause size={15} /> Stop</> : <><Play size={15} /> Play walkthrough</>}
+              </button>
+            </div>}
             <div className="hypothesis" role="group" aria-labelledby="hypothesis-label">
               <p id="hypothesis-label"><strong>Hypothesis:</strong> Student {explore.alternative.student_id} stays at {explore.alternative.place}, {dateRange(explore.alternative)}</p>
               <div className="toggle">
-                <button aria-pressed={!assumed} onClick={() => setVariant('pending')}>Stay pending</button>
-                <button aria-pressed={assumed} onClick={() => setVariant('assumed_confirmed')}>Assume confirmed</button>
+                <button aria-pressed={!assumed} onClick={() => chooseVariant('pending')}>Stay pending</button>
+                <button aria-pressed={assumed} onClick={() => chooseVariant('assumed_confirmed')}>Assume confirmed</button>
               </div>
               <p className="hint">This only changes the what-if. It never confirms the stay or changes the live policy.</p>
             </div>
-            <div className="legend curve-legend" aria-hidden="true">
+          </div>
+          </div>
+
+          <div className="chart-heading">
+            <div>
+              <h3 className="timeline-title">Who loses a bed, night by night</h3>
+              <p>Pick a closure date on the curve. What-if: closure begins {day(scenario.closure)}, guesthouse stay {assumed ? 'assumed confirmed' : 'pending'}.</p>
+            </div>
+            <button className="ghost compact" aria-pressed={allRows}
+              onClick={() => setAllRows(!allRows)}>{allRows ? 'Focus on impact' : 'Show all students'}</button>
+          </div>
+          <BreakChart explore={explore} variant={variant} scenario={scenario} rows={visibleRows}
+            selected={selected} onClosure={chooseClosure} onStudent={setSelected} />
+          <div className="timeline-caption">
+            <div className="legend" aria-label="Timeline key"><span className="hostel">H Hostel</span><span className="alternative">A Alternative</span><span className="exception">E Exception</span><span className="gap">! Uncovered</span><span className="uncertain">? Unknown</span><span className="none">Outside stay</span></div>
+            <div className="curve-legend" aria-hidden="true">
               <span className="key pending">Stay pending</span>
               <span className="key assumed">Stay assumed confirmed</span>
             </div>
+            <p>Each column is one night. Departure dates are excluded. Hatched nights fall after the closure.</p>
           </div>
-        </div>
+        </section>}
+      </div>
+    </div>
 
-        <div className="hero-heading">
-          <div>
-            <h3 className="timeline-title">Who loses a bed, night by night</h3>
-            <p>What-if: closure begins {day(scenario.closure)}, guesthouse stay {assumed ? 'assumed confirmed' : 'pending'}.</p>
-          </div>
-          <button className="secondary compact" aria-pressed={allRows}
-            onClick={() => setAllRows(!allRows)}>{allRows ? 'Focus on impact' : 'Show all students'}</button>
-        </div>
-        <Timeline rows={visibleRows} roster={scenario.rows} closure={scenario.closure} selected={selected} onSelect={setSelected} />
-        <div className="timeline-caption">
-          <div className="legend" aria-label="Timeline key"><span className="hostel">H Hostel</span><span className="alternative">A Alternative</span><span className="exception">E Exception</span><span className="gap">! Uncovered</span><span className="uncertain">? Unknown</span><span className="none">· Outside stay</span></div>
-          <p>Each column is one night. Departure dates are excluded.</p>
-        </div>
-      </section>}
+    <div className="shell main">
+      {error && <p className="message bad" role="alert">{error}</p>}
+      {feedback && <p className="message good" role="status">{feedback}</p>}
 
       {(explore || data) && <div className="details detail-grid">
-        {row && explore && <section className="card panel student-detail" aria-labelledby="student-heading">
-          <div className="panel-heading">
-            <div>
-              <h2 id="student-heading">Student {row.id}</h2>
-              <p>{row.hostel} · {departure(row)} · What-if at {day(scenario!.closure)}</p>
-            </div>
-            <Status row={row} />
-          </div>
-          <p className="reason">{row.status === 'unknown'
-            ? 'Required stay dates are missing, so BreakGraph cannot call this student safe.'
-            : row.status === 'covered'
-              ? `Every night until ${day(row.required!.end)} has confirmed coverage in this what-if.`
-              : `Needs a bed until ${day(row.required!.end)}. The hostel closes ${day(scenario!.closure)}, leaving ${nightText(row.nights ?? 0)} with no confirmed place to stay.`}</p>
-          {row.gaps.length > 0 && <p className="reason">Uncovered ranges (end date excluded): {row.gaps.map(dateRange).join(', ')}.</p>}
-          {row.id === explore.alternative.student_id && <div className="alternative-box">
+        {row && explore && scenario && <Outcome row={row} scenario={scenario} explore={explore} assumed={assumed}
+          live={row.id === explore.alternative.student_id && <div className="alternative-box">
             <dl>
               <div><dt>What-if</dt><dd>{explore.alternative.place}, {dateRange(explore.alternative)}: {assumed ? 'assumed confirmed' : 'pending'}</dd></div>
               {data && <div><dt>Live record ({liveSource})</dt><dd>{data.alternative.confirmed ? 'Confirmed' : 'Not confirmed'} · itinerary v{data.itinerary_version}</dd></div>}
@@ -386,12 +301,12 @@ function App() {
             {data && !data.alternative.confirmed && !readOnly && <button className="secondary compact" disabled={!canWrite}
               onClick={() => change('/confirm-alternative', request!, 'Student C’s alternative stay was confirmed.')}>
               Confirm stay in live record <Check size={15} /></button>}
-          </div>}
-        </section>}
+          </div>} />}
 
         {data && request && dates && <section className="card panel live-panel" aria-labelledby="live-heading">
           <div className="section-title"><Cloud size={18} /><h2 id="live-heading">Live policy</h2>
             <span className="source">{readOnly ? 'Read from AWS' : liveSource === 'AWS' ? 'Signed AWS operator' : 'Local demo server'}</span></div>
+          <p className="live-intro">Stored records, not the what-if above. Changes here are versioned and reviewed before anyone is notified.</p>
           {simulationStale && <div className="message bad">
             Showing the last successful simulation. Refresh before changing a plan or policy.
             {' '}<button className="secondary compact" disabled={busy} onClick={() => act(() => refresh(dates))}>Refresh simulation</button>
@@ -457,6 +372,7 @@ function App() {
           setUpdatesRefresh(value => value + 1)
         }}>Refresh updates</button>
       </Dialog>}
+    </div>
     </main>
   </>
 }

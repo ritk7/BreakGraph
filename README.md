@@ -55,7 +55,7 @@ Open [the simulator](http://127.0.0.1:5173/). Both servers bind to loopback. Res
 
 The page has two parts.
 
-**What-if explorer.** The break curve plots uncovered nights against every closure date in the operating window, and the timeline below shows who loses which nights. **Assume confirmed** tests Student C’s pending Cedar Guesthouse stay as a hypothesis. The explorer comes from a public, read-only API route that never reads or writes stored state, and nothing in it is saved.
+**What-if explorer.** The break curve plots uncovered nights against every closure date in the operating window. It shares one horizontal axis with the night-by-night timeline below it, so the selected closure is a single line through both: select a point on the curve and every night after the line is closed. **Assume confirmed** tests Student C’s pending Cedar Guesthouse stay as a hypothesis. **Play walkthrough** steps through the three scenarios the demo tells (Dec 20, Dec 22, then Dec 22 with the stay assumed confirmed), and the Student C panel below shows what each one means for that student. The explorer comes from a public, read-only API route that never reads or writes stored state, and nothing in it is saved.
 
 | Closure | Stay pending: affected · nights | Stay assumed confirmed: affected · nights | Incomplete plans |
 | --- | ---: | ---: | ---: |
@@ -111,7 +111,7 @@ npm --prefix frontend run typecheck
 npm --prefix frontend run build
 ```
 
-The tests cover night boundaries, overlaps, missing plans, the comparison, the explorer’s values and its isolation from stored state, stale and concurrent writes, review confirmation, and notification retries. AWS adapter tests use stubbed DynamoDB requests and synthetic stream events. Browser regressions cover failed date changes, mutation refresh failures, asynchronous delivery, the explorer’s separation from the live record, an explorer outage, and a 375-pixel mobile layout. Run them against the Vite server using an external Playwright Core install and a compatible Chrome or Chromium binary. The tests intercept API traffic and use the Python fixture for the initial simulation.
+The tests cover night boundaries, overlaps, missing plans, the comparison, the explorer’s values and its isolation from stored state, stale and concurrent writes, review confirmation, and notification retries. AWS adapter tests use stubbed DynamoDB requests and synthetic stream events. Browser regressions cover failed date changes, mutation refresh failures, asynchronous delivery, the explorer’s separation from the live record, an explorer outage, the walkthrough, the reduced-motion readout, and a 375-pixel mobile layout. Run them against the Vite server using an external Playwright Core install and a compatible Chrome or Chromium binary. The tests intercept API traffic and use the Python fixture for the initial simulation.
 
 ```sh
 BREAKGRAPH_PLAYWRIGHT=/absolute/path/to/playwright-core/index.mjs \
