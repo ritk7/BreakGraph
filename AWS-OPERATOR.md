@@ -28,7 +28,7 @@ The what-if explorer at the top of the page is served by the API Lambda's public
 
 ## Repeatable live publication
 
-Every publish creates the next policy version through the existing IAM-signed review and publish routes. Nothing is reset or reused, so a take can be repeated as often as needed. On Dec 19 the live stack held policy v2 (Dec 22), itinerary v2, with Student C's stay confirmed. With that itinerary, Dec 22, Dec 23 and Dec 24 each leave no known gaps, so each publication targets exactly one fictional student: Student F, whose dates are missing.
+Every publish creates the next policy version through the existing IAM-signed review and publish routes. Nothing is reset or reused, so a take can be repeated as often as needed. After the Dec 19 deployment check the live stack holds policy v3 (Dec 24), itinerary v2, with Student C's stay confirmed, so the off-camera Dec 24 step below is already done for the next take. With that itinerary, Dec 22, Dec 23 and Dec 24 each leave no known gaps, so each publication targets exactly one fictional student: Student F, whose dates are missing.
 
 | Step | Proposed closure | Expected result |
 | --- | --- | --- |

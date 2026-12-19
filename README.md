@@ -19,9 +19,21 @@ Neither report is about this simulator, and its data does not describe either in
 
 | Item | Status |
 | --- | --- |
-| Backend stack (API Gateway, two Lambdas, DynamoDB with Streams, CloudWatch log groups) | Deployed Dec 17, 2026 with AWS SAM in ap-southeast-2 (16 resources) |
-| Hosted frontend | Amplify Hosting over HTTPS, deployed Dec 17 from commit `eceaf76`. It does not yet include the what-if explorer on this branch. |
-| What-if explorer route (`GET /api/simulation?view=explore`) | On this branch only. It goes live after the next approved deployment. |
+| Backend stack (API Gateway, two Lambdas, DynamoDB with Streams, CloudWatch log groups) | Created Dec 17, 2026 with AWS SAM in ap-southeast-2 (16 resources). Updated Dec 19 from commit `7e4c397`. |
+| Hosted frontend | Amplify Hosting over HTTPS, redeployed Dec 19 from commit `7e4c397` (manual deployment, job 2). |
+| What-if explorer route (`GET /api/simulation?view=explore`) | Live since the Dec 19 update. |
+
+### Dec 19, 2026 deployment of `7e4c397`
+
+- Before deployment: Ruff, 48 pytest tests, cfn-lint, ESLint, TypeScript, the production build and 9 browser regression tests passed. `sam validate --lint` passed.
+- The reviewed change set held three modifications and no additions, deletions or replacements: new code for `ApiFunction` and `NotificationFunction`, and a dynamic re-evaluation of the REST API body because it references the API function's ARN. The template, IAM roles, authorization, table and stream were unchanged. The stack reached `UPDATE_COMPLETE`.
+- The public explorer route returned 7, 4, 2, 1 and 0 uncovered nights for Dec 20 to Dec 24 with Student C’s stay pending, and 5, 2, 0, 0 and 0 with it assumed confirmed. Earliest closure with no known gaps: Dec 24 pending, Dec 22 confirmed.
+- Unsigned `POST /review`, `POST /publish`, `POST /confirm-alternative` and `GET /updates` returned 403. The public `GET /simulation` returned 200.
+- With IAM-signed requests: a review created no updates; publishing without approval returned 400; stale policy and stale itinerary versions returned 409; the approved publish of Dec 24 returned policy v3 in 0.53 s.
+- The DynamoDB Stream started the notifier, which logged `policy_version=3 itinerary_version=2 targets=1`. Student F’s update was delivered (1 of 1) about 5 seconds after the publish, measured by polling `/updates` once a second.
+- Replaying the captured publication stream record into the notifier twice returned no batch failures and left exactly one stored receipt for policy v3.
+- The public HTTPS site served the new build on desktop (1440 px) and mobile (375 px): first result in 1.5 s and 1.0 s, 7 → 2 → 0 through the walkthrough states, no console errors, no horizontal overflow, and the live panel read-only with policy v3 and itinerary v2.
+- The account is on the AWS Free plan. No upgrade, purchase or IAM change was made.
 
 Checks run against the deployed stack on Dec 17, 2026:
 
@@ -30,7 +42,7 @@ Checks run against the deployed stack on Dec 17, 2026:
 - A draft created no updates, publishing without approval returned 400, and stale policy and itinerary writes returned 409.
 - DynamoDB Streams produced exactly one update for Student F. Replaying the captured event left one receipt. CloudWatch recorded delivery, publication and the stale-write rejection.
 
-On Dec 19 the live stack held policy v2 (Dec 22) and itinerary v2 with Student C’s stay confirmed. That is why the live policy differs from the explorer’s fictional Dec 24 baseline. The two are deliberately separate.
+On Dec 19, after the verification publish, the live stack holds policy v3 (Dec 24) and itinerary v2 with Student C’s stay confirmed. The live policy and the explorer’s fictional Dec 24 baseline are deliberately separate.
 
 ## Run locally
 
