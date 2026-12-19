@@ -1,8 +1,36 @@
 # BreakGraph
 
-BreakGraph helps university housing administrators see who would lose overnight accommodation before they change winter-break hostel closure dates. The simulator uses 10 fictional student records.
+**Test a hostel closure date before students lose a place to stay.** BreakGraph shows university housing offices which students would be left without confirmed overnight accommodation if winter-break closure dates change, and the earliest closure that leaves no known gaps. Every student, hall and plan in it is fictional.
 
-In November 2024, Amherst College reversed a winter housing policy change after international students raised concerns about accommodation and travel. That incident motivated the project. The simulator uses its own fictional dates, hostels, and plans. [The Amherst Student’s reporting](https://amherststudent.com/article/winter-break-housing-policy-revised-over-international-student-complaints/)
+![BreakGraph what-if explorer: a Dec 20 closure leaves 3 fictional students with 7 uncovered nights](docs/screenshots/desktop.png)
+
+**Live on AWS (ap-southeast-2):** [hosted simulator](https://demo.d1q48ypolwoo1.amplifyapp.com/) · [public simulation API](https://hhmb9polv2.execute-api.ap-southeast-2.amazonaws.com/demo/api/simulation)
+
+## Why
+
+Closure dates move, and students with fixed travel or no other place to stay find out last.
+
+- In November 2024, Amherst College reversed a winter housing change after international students raised concerns about accommodation and travel. [The Amherst Student](https://amherststudent.com/article/winter-break-housing-policy-revised-over-international-student-complaints/)
+- In November 2023, amid campus protests, NIT Srinagar brought its winter vacation forward by ten days and told hostel residents to vacate with immediate effect. [Careers360](https://news.careers360.com/nit-srinagar-declares-winter-vacation-10-days-ahead-of-schedule-vacate-hostels/amp)
+
+Neither report is about this simulator, and its data does not describe either institution.
+
+## Deployment status
+
+| Item | Status |
+| --- | --- |
+| Backend stack (API Gateway, two Lambdas, DynamoDB with Streams, CloudWatch log groups) | Deployed Dec 17, 2026 with AWS SAM in ap-southeast-2 (16 resources) |
+| Hosted frontend | Amplify Hosting over HTTPS, deployed Dec 17 from commit `eceaf76`. It does not yet include the what-if explorer on this branch. |
+| What-if explorer route (`GET /api/simulation?view=explore`) | On this branch only. It goes live after the next approved deployment. |
+
+Checks run against the deployed stack on Dec 17, 2026:
+
+- The four restricted routes returned 403 without SigV4 signing. The signed operator workflow succeeded.
+- Dec 20 gave 3 affected students and 7 uncovered nights. Dec 22 gave 1 and 2. Confirming Student C’s stay left 0 known gaps and 1 incomplete plan.
+- A draft created no updates, publishing without approval returned 400, and stale policy and itinerary writes returned 409.
+- DynamoDB Streams produced exactly one update for Student F. Replaying the captured event left one receipt. CloudWatch recorded delivery, publication and the stale-write rejection.
+
+On Dec 19 the live stack held policy v2 (Dec 22) and itinerary v2 with Student C’s stay confirmed. That is why the live policy differs from the explorer’s fictional Dec 24 baseline. The two are deliberately separate.
 
 ## Run locally
 
@@ -25,18 +53,35 @@ npm run dev
 
 Open [the simulator](http://127.0.0.1:5173/). Both servers bind to loopback. Restart the Python server to reset the fixture, policy versions, and demo inbox.
 
-| Scenario | Affected students | Uncovered nights | Incomplete plans |
+The page has two parts.
+
+**What-if explorer.** The break curve plots uncovered nights against every closure date in the operating window, and the timeline below shows who loses which nights. **Assume confirmed** tests Student C’s pending Cedar Guesthouse stay as a hypothesis. The explorer comes from a public, read-only API route that never reads or writes stored state, and nothing in it is saved.
+
+| Closure | Stay pending: affected · nights | Stay assumed confirmed: affected · nights | Incomplete plans |
 | --- | ---: | ---: | ---: |
-| Existing closure · Dec 24 | 0 | 0 | 1 |
-| Proposed closure · Dec 20 | 3 | 7 | 1 |
-| Comparison · Dec 22 | 1 | 2 | 1 |
-| Dec 22 with Student C’s alternative confirmed | 0 | 0 | 1 |
+| Dec 20 (proposed) | 3 · 7 | 3 · 5 | 1 |
+| Dec 21 | 2 · 4 | 2 · 2 | 1 |
+| Dec 22 | 1 · 2 | 0 · 0 | 1 |
+| Dec 23 | 1 · 1 | 0 · 0 | 1 |
+| Dec 24 (existing) | 0 · 0 | 0 · 0 | 1 |
 
-Select **Use comparison date**, then **Confirm alternative** in Student C’s detail panel. **Review policy** previews messages before release. Check the review box and publish to create an in-app update for Student F, whose required stay dates are still unknown. The **Updates** inbox shows the published message and its fictional recipient.
+The earliest closure with no known gaps is Dec 24 while the stay is pending, and Dec 22 once it is confirmed. Student F has not submitted dates, so every scenario counts one incomplete plan rather than calling the student safe.
 
-**Replay demo** runs the shared engine on the same three fictional scenarios. Switch between steps to see the timeline and Student C’s outcome change while Student F remains unresolved. Replay is read-only and independent of the stored policy and itinerary. The [demo guide](DEMO.md) pairs the replay with live AWS evidence.
+**Live policy.** This panel shows the stored policy: published closure, policy and itinerary versions, and whether Student C’s stay is actually confirmed. Locally, choose a proposed closure, select **Confirm stay in live record** in Student C’s panel if needed, then **Review policy**. Check the review box and publish to create targeted in-app updates. The **Updates** inbox shows each delivered message in a phone-style preview for the selected fictional student. The [demo guide](DEMO.md) and [AWS operator runbook](AWS-OPERATOR.md) cover the recorded walkthrough and a repeatable live publication.
 
 ## Architecture
+
+```mermaid
+flowchart LR
+  Browser["Browser (Amplify Hosting)"] -->|"GET /simulation, public, read-only"| APIGW["API Gateway"]
+  Operator["Loopback operator (SigV4)"] -->|"review / publish / confirm / updates, IAM"| APIGW
+  APIGW --> ApiFn["API Lambda"]
+  ApiFn -->|"conditional transaction"| DDB[("DynamoDB")]
+  DDB -->|"Stream: publication events"| NotifyFn["Notification Lambda"]
+  NotifyFn -->|"idempotent receipts"| DDB
+  ApiFn -.-> CW["CloudWatch Logs"]
+  NotifyFn -.-> CW
+```
 
 Locally, Vite proxies API requests to a Python server with a thread-safe, in-memory store. The closure engine, review checks, and notification rules are shared with the Lambda adapters.
 
@@ -48,6 +93,7 @@ In the AWS design, Amplify Hosting serves the React build. API Gateway routes re
 - The review is tied to the chosen date, planned messages, policy version, and itinerary version. Publication requires human confirmation. The DynamoDB transaction checks both versions and records the policy and event together. Drafts and reviews create no updates.
 - Each publication or subsequent itinerary change creates a notice plan for the active policy and itinerary versions. The current inbox reads that version only. An old stream event can finish writing historical receipts without resurfacing old messages. A student whose gap resolves drops out of the current plan.
 - The stream consumer conditionally writes each student’s receipt once per policy and itinerary revision. The inbox reports pending, partial, or delivered using stored receipt counts and polls while delivery is in progress. Publication acknowledgement is separate from delivery.
+- `GET /api/simulation?view=explore` returns the what-if explorer for every closure in the operating window, with Student C’s stay pending and assumed confirmed. It is computed from the fixture alone and never touches DynamoDB, so the hosted explorer always matches the fictional baseline.
 - Hosted GET `/api/simulation` is read-only and allows cross-origin access to the fictional scenario. Updates and every review or mutation route require IAM authorization in API Gateway. The hosted frontend is read-only. The [AWS operator runbook](AWS-OPERATOR.md) shows how to launch the loopback-only SigV4 proxy, review and publish policies, and preview delivered updates for a fictional student.
 - Each Lambda has its own execution role and log group. The API role reads and writes the demo table. The notification role reads its specific stream and writes notification receipts to the same table. DynamoDB requires wildcard resource syntax for `ListStreams` metadata discovery, which is restricted to the stack Region. [DynamoDB service authorization](https://docs.aws.amazon.com/service-authorization/latest/reference/list_dynamodb.html)
 
@@ -65,7 +111,7 @@ npm --prefix frontend run typecheck
 npm --prefix frontend run build
 ```
 
-The tests cover night boundaries, overlaps, missing plans, the comparison, stale and concurrent writes, review confirmation, and notification retries. AWS adapter tests use stubbed DynamoDB requests and synthetic stream events. Browser regressions cover failed date changes, mutation refresh failures, and asynchronous delivery. Run them against the Vite server using an external Playwright Core install and a compatible Chrome or Chromium binary. The tests intercept API traffic and use the Python fixture for the initial simulation.
+The tests cover night boundaries, overlaps, missing plans, the comparison, the explorer’s values and its isolation from stored state, stale and concurrent writes, review confirmation, and notification retries. AWS adapter tests use stubbed DynamoDB requests and synthetic stream events. Browser regressions cover failed date changes, mutation refresh failures, asynchronous delivery, the explorer’s separation from the live record, an explorer outage, and a 375-pixel mobile layout. Run them against the Vite server using an external Playwright Core install and a compatible Chrome or Chromium binary. The tests intercept API traffic and use the Python fixture for the initial simulation.
 
 ```sh
 BREAKGRAPH_PLAYWRIGHT=/absolute/path/to/playwright-core/index.mjs \
@@ -90,11 +136,18 @@ sam validate --lint --template-file .aws-sam/build/template.yaml \
 
 The build writes only local artifacts. SAM Local invocation also requires a running container runtime and a local DynamoDB environment for stateful requests. The loopback API supports the complete demo independently.
 
-Cloud staging and change-set creation require explicit approval. Keep the stack in `ap-southeast-2`, review the processed change set and its IAM roles before execution, and use `VITE_API_BASE` from the stack output for the Amplify build. The deployment and live authorization checks are pending.
+Cloud staging and change-set creation require explicit approval. Keep the stack in `ap-southeast-2`, review the processed change set and its IAM roles before execution, and use `VITE_API_BASE` from the stack output for the Amplify build. The current stack was deployed this way on Dec 17, 2026. See [Deployment status](#deployment-status).
+
+## Limitations
+
+- One fictional campus: 10 students, two halls and a five-day operating window. There are no real student records and no administrator validation yet.
+- The engine models when a closure starts, not when hostels reopen.
+- The review token is a hash of the reviewed inputs, not a stored record of a human review. IAM authorization and version checks limit who can publish and reject stale decisions, but the server does not prove a person opened the review.
+- All policy state is one DynamoDB item, so the design holds one campus and one active policy.
 
 ## Attribution
 
-- Project license is [MIT](LICENSE). OpenAI Codex assisted with implementation, testing, and documentation. The app has no runtime AI dependency.
+- Project license is [MIT](LICENSE). AI tools used during the hackathon: OpenAI Codex (implementation, tests, documentation), ChatGPT (planning and review), and Claude Code (strategy review, the what-if explorer and documentation). The app has no runtime AI dependency.
 - [React](https://github.com/facebook/react/blob/main/LICENSE), [Vite](https://github.com/vitejs/vite/blob/main/LICENSE), [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss/blob/main/LICENSE), [ESLint](https://github.com/eslint/eslint/blob/main/LICENSE), [typescript-eslint](https://github.com/typescript-eslint/typescript-eslint/blob/main/LICENSE), and [pytest](https://github.com/pytest-dev/pytest/blob/main/LICENSE) use MIT licenses.
 - [TypeScript](https://github.com/microsoft/TypeScript/blob/main/LICENSE.txt), and [Boto3](https://github.com/boto/boto3/blob/develop/LICENSE) use Apache-2.0. [cfn-lint](https://github.com/aws-cloudformation/cfn-lint/blob/main/LICENSE) uses MIT No Attribution. [Ruff](https://github.com/astral-sh/ruff) offers MIT or Apache-2.0.
 - [Lucide](https://github.com/lucide-icons/lucide/blob/main/LICENSE) provides icons under ISC and MIT terms. [Inter](https://github.com/rsms/inter/blob/master/LICENSE.txt) uses the SIL Open Font License and is bundled through [Fontsource](https://fontsource.org/fonts/inter).

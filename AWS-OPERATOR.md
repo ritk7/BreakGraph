@@ -1,6 +1,6 @@
 # AWS operator workflow
 
-Use the hosted simulator for public, fictional scenarios and a loopback-only operator for IAM-signed review, publication, itinerary confirmation, and inbox reads. The proxy uses the existing `breakgraph` profile in `ap-southeast-2`. When its temporary session expires, refresh it with `aws login --profile breakgraph --region ap-southeast-2`. The browser bundle does not receive AWS credentials. [API Gateway IAM authorization](https://docs.aws.amazon.com/apigateway/latest/developerguide/permissions.html) · [AWS CLI login credentials](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html)
+Use the hosted simulator for the public what-if explorer and live policy summary, and a loopback-only operator for IAM-signed review, publication, itinerary confirmation, and inbox reads. The proxy uses the existing `breakgraph` profile in `ap-southeast-2`. When its temporary session expires, refresh it with `aws login --profile breakgraph --region ap-southeast-2`. The browser bundle does not receive AWS credentials. [API Gateway IAM authorization](https://docs.aws.amazon.com/apigateway/latest/developerguide/permissions.html) · [AWS CLI login credentials](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html)
 
 The operator only needs `execute-api:Invoke` on these resources. Substitute the approved account and API IDs outside the repository. Creating the stack, reading CloudWatch logs, and inspecting CloudFormation outputs are separate roles or permissions. [API Gateway execution ARN format](https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-control-access-using-iam-policies-to-invoke-api.html)
 
@@ -24,8 +24,24 @@ Open [the AWS operator](http://127.0.0.1:8766/) on the same machine. The proxy s
 
 ## Demonstrate without resetting AWS
 
-1. Open **Replay demo** to walk through the three engine-calculated fictional steps. The local proxy serves replay from the shared engine and fixture without writing to AWS or reading the stored itinerary.
-2. Return to the simulator to load the current AWS policy. Select **Updates**, then **Student F** under **Student inbox preview**. The preview shows only receipts returned by the signed, student-filtered inbox API. On the verified stack, policy v2 and itinerary v2 have one delivered update for Student F. Student C has an empty inbox.
-3. To show AWS evidence, match the policy and itinerary versions to the delivery entry in the notification Lambda’s `/breakgraph/<stack-name>/notifications` log group. Avoid publishing or resetting the existing demo just to repeat the walkthrough.
+The what-if explorer at the top of the page is served by the API Lambda's public, read-only `GET /api/simulation?view=explore` route. It always starts from the fictional Dec 24 baseline and never reads or writes DynamoDB, so it looks the same whatever the live policy is. The **Live policy** panel below it shows what is actually stored: the published closure, policy and itinerary versions, and whether Student C's stay is confirmed. The explorer's **Assume confirmed** toggle changes only the what-if.
 
-For an authorized new change, choose a different proposed closure, open **Review policy**, inspect the impacts and recipients, then explicitly confirm and publish. If the API rejects a stale version, refresh and repeat the review. If the publish response is lost, check the current policy and inbox before retrying. The hosted Amplify site remains public and read-only.
+## Repeatable live publication
+
+Every publish creates the next policy version through the existing IAM-signed review and publish routes. Nothing is reset or reused, so a take can be repeated as often as needed. On Dec 19 the live stack held policy v2 (Dec 22), itinerary v2, with Student C's stay confirmed. With that itinerary, Dec 22, Dec 23 and Dec 24 each leave no known gaps, so each publication targets exactly one fictional student: Student F, whose dates are missing.
+
+| Step | Proposed closure | Expected result |
+| --- | --- | --- |
+| Before recording (off camera) | Dec 24 | Policy v*n*+1. One update for Student F. The live panel now matches the explorer's existing date. |
+| On camera | Dec 22 | Policy v*n*+2. Review lists one update for Student F. Delivery reaches 1 of 1. |
+| Retake | Dec 24, then Dec 22 again | Two more versions. Earlier versions and receipts stay in DynamoDB. |
+
+Each publication is a real change to the fictional demo stack and needs ritwik's explicit approval before it runs. Avoid Dec 20 and Dec 21 for the repeatable take. With Student C confirmed, they target Students B, C and F, which complicates the story.
+
+1. Refresh the session: `aws login --profile breakgraph --region ap-southeast-2`.
+2. In a second terminal, follow the notification Lambda's log group: `aws logs tail /breakgraph/<stack-name>/notifications --follow --since 5m --profile breakgraph --region ap-southeast-2`. CloudWatch Live Tail in the console shows the same lines.
+3. In the operator, set **Proposed closure to publish**, select **Review policy**, check the recipients, confirm, and publish.
+4. The terminal shows `policy_version=<new> itinerary_version=2 targets=1`. Select **Updates**, then **Student F** under **Student inbox preview**, to show the delivered message in the phone-style inbox.
+5. If the API rejects a stale version, refresh and repeat the review. If a publish response is lost, check the live panel and inbox before retrying.
+
+The hosted Amplify site remains public and read-only.
