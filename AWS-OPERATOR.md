@@ -36,7 +36,7 @@ Every publish creates the next policy version through the existing IAM-signed re
 | On camera | Dec 22 | Policy v*n*+2. Review lists one update for Student F. Delivery reaches 1 of 1. |
 | Retake | Dec 24, then Dec 22 again | Two more versions. Earlier versions and receipts stay in DynamoDB. |
 
-Each publication is a real change to the fictional demo stack and needs ritwik's explicit approval before it runs. Avoid Dec 20 and Dec 21 for the repeatable take. With Student C confirmed, they target Students B, C and F, which complicates the story.
+Each publication is a real change to the fictional demo stack and needs ritwik's explicit approval before it runs. Avoid Dec 20 and Dec 21 for the repeatable take. With Student C confirmed, Dec 20 targets Students A, B, C and F, and Dec 21 targets Students B, C and F, which complicates the story.
 
 1. Refresh the session: `aws login --profile breakgraph --region ap-southeast-2`.
 2. In a second terminal, follow the notification Lambda's log group: `aws logs tail /breakgraph/<stack-name>/notifications --follow --since 5m --profile breakgraph --region ap-southeast-2`. CloudWatch Live Tail in the console shows the same lines.

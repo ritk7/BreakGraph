@@ -351,7 +351,7 @@ function App() {
         <div className="hero-heading">
           <div>
             <h3 className="timeline-title">Who loses a bed, night by night</h3>
-            <p>Closure begins {day(scenario.closure)}. {assumed ? 'Assumes the guesthouse stay is confirmed.' : 'Guesthouse stay still pending.'}</p>
+            <p>What-if: closure begins {day(scenario.closure)}, guesthouse stay {assumed ? 'assumed confirmed' : 'pending'}.</p>
           </div>
           <button className="secondary compact" aria-pressed={allRows}
             onClick={() => setAllRows(!allRows)}>{allRows ? 'Focus on impact' : 'Show all students'}</button>
@@ -368,7 +368,7 @@ function App() {
           <div className="panel-heading">
             <div>
               <h2 id="student-heading">Student {row.id}</h2>
-              <p>{row.hostel} · {departure(row)}</p>
+              <p>{row.hostel} · {departure(row)} · What-if at {day(scenario!.closure)}</p>
             </div>
             <Status row={row} />
           </div>
